@@ -925,7 +925,8 @@ export function countBuilding(state: GameState, id: BuildingId) {
 }
 
 export function libertyPercent(state: GameState) {
-  const pop = Math.max(1, totalPop(state));
+  const pop = totalPop(state);
+  if (pop <= 0) return 0;
   const nation = state.nationId ? NATIONS[state.nationId] : null;
   const bells = state.liberty * (nation?.libertyMult ?? 1) * (state.fathers.includes("paine") ? 1.25 : 1);
   return Math.max(0, Math.min(100, Math.floor((bells / (pop * 7)) * 100)));
