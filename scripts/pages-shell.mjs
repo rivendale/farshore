@@ -39,6 +39,17 @@ function shell({ js, css }) {
   <meta name="theme-color" content="#0c1210">
   <meta name="description" content="You found the colony. You build the chains. You win your independence.">
   <title>Farshore</title>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Farshore">
+  <meta property="og:description" content="You found the colony. You build the chains. You win your independence.">
+  <meta property="og:url" content="https://farshore.icf.games/">
+  <meta property="og:image" content="https://farshore.icf.games/og-card.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Farshore">
+  <meta name="twitter:description" content="You found the colony. You build the chains. You win your independence.">
+  <meta name="twitter:image" content="https://farshore.icf.games/og-card.jpg">
   <link rel="icon" type="image/svg+xml" href="${BASE}favicon.svg">
 ${cssLink}  <link rel="stylesheet" href="${BASE}fonts/fonts.css">
 </head>
