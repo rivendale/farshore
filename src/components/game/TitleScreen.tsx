@@ -100,6 +100,25 @@ export function TitleScreen() {
             </Button>
           ) : null}
         </div>
+        <p className="pointer-events-auto mt-4 text-[11px] leading-snug text-muted">
+          <a
+            href="https://icf.games/privacy"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-fg focus-visible:text-fg"
+          >
+            Privacy
+          </a>
+          <span aria-hidden="true"> · </span>
+          <a
+            href="https://icf.games/tos"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2 hover:text-fg focus-visible:text-fg"
+          >
+            Terms
+          </a>
+        </p>
       </div>
     </div>
   );
