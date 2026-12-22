@@ -64,5 +64,13 @@ test("WorldMap", async ({ page }) => {
   const chart = page.getByAltText("Nautical chart of the archipelago");
   await expect(chart).toBeVisible();
   await settle(page);
+  await page.waitForFunction(() => {
+    const el = document.querySelector("[data-chart-w][data-chart-h]");
+    if (!(el instanceof HTMLElement)) return false;
+    const r = el.getBoundingClientRect();
+    const w = Number(el.dataset.chartW);
+    const h = Number(el.dataset.chartH);
+    return r.width > 32 && r.height > 32 && Math.abs(w - Math.round(r.width)) <= 1 && Math.abs(h - Math.round(r.height)) <= 1;
+  });
   await expect(page).toHaveScreenshot("world-map.png");
 });

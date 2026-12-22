@@ -7,7 +7,7 @@ import { useUiLayout } from "@/game/ui-layout";
 import type { IslandId, Ship } from "@/game/types";
 import { asset } from "@/lib/asset";
 import { ChevronDown, ChevronUp, Compass, Flag, Lock, Anchor } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 type DestId = IslandId | "europe";
 type Spot = { id: IslandId; top: number; left: number };
@@ -107,20 +107,22 @@ export function WorldMap() {
   const chartRef = useRef<HTMLDivElement>(null);
   const [chartSize, setChartSize] = useState({ w: 390, h: 520 });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = chartRef.current;
     if (!el) return;
     const update = () => {
       const r = el.getBoundingClientRect();
       if (r.width > 32 && r.height > 32) {
-        setChartSize({ w: Math.round(r.width), h: Math.round(r.height) });
+        const nw = Math.round(r.width);
+        const nh = Math.round(r.height);
+        setChartSize((prev) => (prev.w === nw && prev.h === nh ? prev : { w: nw, h: nh }));
       }
     };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [hudHeight]);
 
   const activeDestIsle = destId === "europe" ? null : islands.find((i) => i.id === destId) ?? null;
 
@@ -346,7 +348,12 @@ export function WorldMap() {
       className="absolute inset-0 flex flex-col overflow-hidden bg-bg"
       style={{ paddingTop: hudHeight }}
     >
-      <div ref={chartRef} className="relative min-h-0 flex-1 overflow-hidden">
+      <div
+        ref={chartRef}
+        data-chart-w={w}
+        data-chart-h={h}
+        className="relative min-h-0 flex-1 overflow-hidden"
+      >
         <img
           src={asset("/game/scenes/chart.jpg")}
           alt="Nautical chart of the archipelago"
