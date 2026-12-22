@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { GoodIcon } from "@/components/game/GoodIcon";
 import { CHAINS, CHAIN_BY_ID, MAX_ORDERS, chainHint } from "@/game/data/chains";
 import { useGame } from "@/game/store";
+import { useUiLayout } from "@/game/ui-layout";
 import { X } from "lucide-react";
 
 export function FortuneBar() {
@@ -16,10 +17,11 @@ export function FortuneBar() {
 function FortuneStrip() {
   const island = useGame((s) => s.islands.find((i) => i.id === s.selectedIslandId)!);
   const openOrders = useGame((s) => s.openOrders);
+  const navHeight = useUiLayout((s) => s.navHeight);
   const orders = island.orders ?? [];
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[4.6rem] z-20 px-3">
-      <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-2 overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-bg/85 px-3 py-2 backdrop-blur-sm">
+    <div className="pointer-events-none absolute inset-x-0 z-20 px-3" style={{ bottom: navHeight + 8 }}>
+      <div className="pointer-events-auto mx-auto flex max-w-lg items-center gap-2 overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-bg/90 px-3 py-2 backdrop-blur-sm">
         <span className="shrink-0 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-muted">Grain</span>
         {orders.map((id) => {
           const c = CHAIN_BY_ID[id];
@@ -36,7 +38,7 @@ function FortuneStrip() {
         <button
           type="button"
           onClick={openOrders}
-          className="ml-auto shrink-0 h-9 rounded-full px-3 text-sm text-accent"
+          className="ml-auto flex min-h-[44px] shrink-0 items-center rounded-full px-3.5 text-sm text-accent"
         >
           {orders.length ? "Fortunes" : "Name a fortune"}
         </button>
@@ -50,26 +52,30 @@ function FortuneSheet() {
   const close = useGame((s) => s.closeSheet);
   const toggleOrder = useGame((s) => s.toggleOrder);
   const setShipOrder = useGame((s) => s.setShipOrder);
+  const navHeight = useUiLayout((s) => s.navHeight);
   const orders = island.orders ?? [];
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[4.6rem] z-20 px-3">
-      <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
-        <div className="flex items-center justify-between px-4 pt-3">
+    <div
+      className="pointer-events-none absolute inset-x-0 z-20 flex flex-col max-h-[calc(100dvh_-_var(--hud-h,112px)_-_var(--nav-h,64px)_-_16px)] px-3 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:z-40 short-landscape:max-h-none"
+      style={{ bottom: navHeight + 8 }}
+    >
+      <div className="pointer-events-auto mx-auto flex min-h-0 w-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
+        <div className="flex shrink-0 items-center justify-between px-4 pt-3">
           <p className="font-display text-lg leading-none">Your fortunes</p>
           <button
             type="button"
             onClick={close}
-            className="flex size-10 items-center justify-center rounded-[var(--radius-sm)] text-muted"
+            className="flex size-11 items-center justify-center rounded-[var(--radius-sm)] text-muted"
             aria-label="Close"
           >
             <X className="size-5" />
           </button>
         </div>
-        <p className="px-4 pt-2 text-sm leading-relaxed text-muted">
+        <p className="shrink-0 px-4 pt-2 text-sm leading-relaxed text-muted">
           Name up to {MAX_ORDERS}. Grain feeds itself. You pick the rest — the island staffs it.
         </p>
-        <div className="max-h-[42vh] overflow-y-auto px-3 pb-3 pt-2">
+        <div className="min-h-0 flex-1 max-h-[42vh] short-landscape:max-h-none overflow-y-auto overscroll-contain px-3 pb-3 pt-2">
           <div className="flex flex-col gap-2">
             {CHAINS.map((c) => {
               const on = orders.includes(c.id);

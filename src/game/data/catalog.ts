@@ -14,6 +14,7 @@ export const DAY_SECONDS = 1.15;
 export const SAVE_KEY = "farshore.save.v1";
 export const SAVE_VERSION = 6;
 export const MAP_SIZE = 9;
+export const BASE_STORAGE_CAP = 120;
 
 export const GOODS: {
   id: GoodId;

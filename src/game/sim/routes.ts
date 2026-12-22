@@ -1,4 +1,4 @@
-import { NATIONS, totalStock } from "@/game/data/catalog";
+import { NATIONS, goodName, totalStock } from "@/game/data/catalog";
 import { loadGoodsFor } from "@/game/data/chains";
 import { uid } from "@/game/sim/rng";
 import type { ChainId, GameState, GoodId, IslandId, RouteStop, Ship, Stock } from "@/game/types";
@@ -18,19 +18,46 @@ export function etaFor(from: Ship["location"], to: IslandId | "europe") {
   return 4;
 }
 
-export function depart(ship: Ship, dest: IslandId | "europe") {
-  if (dest === "europe") {
-    ship.mission = "europe";
-    ship.dest = "europe";
-    ship.location = "sea";
-    ship.eta = etaFor(ship.location, dest) || 8;
-    return;
-  }
-  const fromEurope = ship.location === "europe";
-  ship.mission = "transfer";
+export const FOOD_EXPORT_RESERVE = 12;
+
+export function voyageOrigin(ship: Ship): IslandId | "europe" {
+  if (ship.fromPort) return ship.fromPort;
+  if (ship.mission === "explore") return "haven";
+  return ship.dest === "europe" ? "haven" : "europe";
+}
+
+export function voyageProgress(ship: Ship): number {
+  if (ship.location !== "sea") return ship.location === ship.dest ? 1 : 0;
+  const origin = voyageOrigin(ship);
+  const fallback =
+    ship.mission === "explore"
+      ? 5
+      : ship.dest === "europe" || origin === "europe"
+        ? 8
+        : 4;
+  const total = Math.max(1, ship.voyageDays ?? Math.max(fallback, ship.eta));
+  return Math.max(0, Math.min(1, 1 - ship.eta / total));
+}
+
+export function depart(
+  ship: Ship,
+  dest: IslandId | "europe",
+  mission?: Ship["mission"],
+  exploreTarget: IslandId | null = null,
+) {
+  const origin: IslandId | "europe" =
+    ship.location === "sea" ? (ship.fromPort ?? "haven") : ship.location;
+  const resolvedMission = mission ?? (dest === "europe" ? "europe" : "transfer");
+  const days =
+    resolvedMission === "explore" ? 5 : etaFor(origin, dest) || (dest === "europe" ? 8 : 4);
+  ship.fromPort = origin;
+  ship.voyageDays = days;
+  ship.waitReason = undefined;
+  ship.mission = resolvedMission;
   ship.dest = dest;
+  ship.exploreTarget = resolvedMission === "explore" ? exploreTarget : null;
   ship.location = "sea";
-  ship.eta = fromEurope ? 8 : 4;
+  ship.eta = days;
 }
 
 function moveCargo(from: Stock, to: Stock, good: GoodId, want: number, cap: number) {
@@ -60,6 +87,7 @@ export function applyStop(state: GameState, ship: Ship, stop: RouteStop) {
         if (tax > 0.08) state.liberty += v * 0.05;
       }
       ship.cargo = {};
+      ship.waitReason = undefined;
       state.gold += gold;
       if (gold > 0) pushLog(state, `${ship.name} sells the hold in Europe for ${gold}g.`, "good");
     }
@@ -70,9 +98,11 @@ export function applyStop(state: GameState, ship: Ship, stop: RouteStop) {
   if (!isle) return;
   const hasDock = isle.buildings.some((b) => b.type === "dock");
   if (!hasDock) {
+    ship.waitReason = `No dock on ${isle.name}`;
     pushLog(state, `${ship.name} finds no dock at ${isle.name}.`, "warn");
     return;
   }
+  ship.waitReason = undefined;
 
   for (const [k, v] of Object.entries(stop.unload)) {
     if (!v) continue;
@@ -84,17 +114,46 @@ export function applyStop(state: GameState, ship: Ship, stop: RouteStop) {
   }
 }
 
+export function exportableAmount(island: { storage: Stock }, good: GoodId): number {
+  const keep = good === "food" ? FOOD_EXPORT_RESERVE : 0;
+  return Math.max(0, (island.storage[good] ?? 0) - keep);
+}
+
 export function loadChainCargo(state: GameState, ship: Ship, islandId: IslandId, chain: ChainId) {
   const isle = state.islands.find((i) => i.id === islandId);
-  if (!isle) return 0;
+  if (!isle) {
+    ship.waitReason = "Destination island missing";
+    return 0;
+  }
   const hasDock = isle.buildings.some((b) => b.type === "dock");
-  if (!hasDock) return 0;
+  if (!hasDock) {
+    ship.waitReason = `No dock on ${isle.name}`;
+    return 0;
+  }
+  if (totalStock(ship.cargo) >= ship.cargoCap) {
+    ship.waitReason = "Hold is full";
+    return 0;
+  }
+  const goods = loadGoodsFor(isle, chain);
   let moved = 0;
-  for (const good of loadGoodsFor(isle, chain)) {
-    const keep = good === "food" ? 12 : 0;
-    const have = Math.max(0, (isle.storage[good] ?? 0) - keep);
+  let heldByReserve = false;
+  for (const good of goods) {
+    const keep = good === "food" ? FOOD_EXPORT_RESERVE : 0;
+    const raw = isle.storage[good] ?? 0;
+    if (good === "food" && raw > 0 && raw <= keep) heldByReserve = true;
+    const have = exportableAmount(isle, good);
     if (have <= 0) continue;
     moved += moveCargo(isle.storage, ship.cargo, good, have, ship.cargoCap);
+  }
+  if (moved > 0) {
+    ship.waitReason = undefined;
+  } else if (heldByReserve) {
+    ship.waitReason = "Keeping 12-grain reserve";
+  } else {
+    const primary = goods[0];
+    ship.waitReason = primary
+      ? `Waiting for exportable ${goodName(primary).toLowerCase()}`
+      : "Waiting for cargo";
   }
   return moved;
 }
@@ -108,9 +167,13 @@ function tickShipOrder(state: GameState, ship: Ship) {
     return;
   }
   if (ship.location === home) {
+    const isle = state.islands.find((i) => i.id === home);
+    const hasDock = isle?.buildings.some((b) => b.type === "dock") ?? false;
     const n = loadChainCargo(state, ship, home, chain);
-    if (n <= 0) return;
-    depart(ship, "europe");
+    if (n > 0 || (hasDock && totalStock(ship.cargo) >= ship.cargoCap)) {
+      depart(ship, "europe");
+      return;
+    }
     return;
   }
   if (ship.location !== "sea") depart(ship, home);
@@ -118,12 +181,18 @@ function tickShipOrder(state: GameState, ship: Ship) {
 
 export function tickRoutes(state: GameState) {
   for (const ship of state.ships) {
-    if (ship.held) continue;
+    if (ship.held) {
+      if (ship.mission === "idle") ship.waitReason = "Held in port";
+      continue;
+    }
     if (ship.order) {
       tickShipOrder(state, ship);
       continue;
     }
-    if (!ship.route?.length) continue;
+    if (!ship.route?.length) {
+      if (ship.mission === "idle") ship.waitReason = undefined;
+      continue;
+    }
     if (ship.mission !== "idle") continue;
     const stop = ship.route[ship.routeIndex] ?? ship.route[0];
     if (!stop) continue;

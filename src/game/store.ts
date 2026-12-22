@@ -409,16 +409,18 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const ship = selectedShip(state);
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (ship.location === "europe") return "Already in Europe.";
-    if (ship.location !== "sea" && !hasDock(state, ship.location)) {
+    const locIsle = ship.location === "sea" ? null : state.islands.find((i) => i.id === ship.location);
+    if (locIsle?.owned && !hasDock(state, locIsle.id)) {
       return "Need a dock to sail to Europe.";
     }
     const next = {
       ...state,
-      ships: state.ships.map((s) =>
-        s.id === ship.id
-          ? { ...s, mission: "europe" as const, dest: "europe" as const, location: "sea" as const, eta: 8 }
-          : s,
-      ),
+      ships: state.ships.map((s) => {
+        if (s.id !== ship.id) return s;
+        const moved = { ...s, cargo: { ...s.cargo } };
+        depart(moved, "europe", "europe");
+        return moved;
+      }),
     };
     notify(next, `${ship.name} takes the sea road to Europe.`, "info");
     set(next);
@@ -434,11 +436,12 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!hasDock(state, home)) return "That island has no dock.";
     const next = {
       ...state,
-      ships: state.ships.map((s) =>
-        s.id === ship.id
-          ? { ...s, mission: "transfer" as const, dest: home, location: "sea" as const, eta: 8 }
-          : s,
-      ),
+      ships: state.ships.map((s) => {
+        if (s.id !== ship.id) return s;
+        const moved = { ...s, cargo: { ...s.cargo } };
+        depart(moved, home, "transfer");
+        return moved;
+      }),
     };
     notify(next, `${ship.name} sails for ${currentIsland(state).name}.`, "info");
     set(next);
@@ -453,23 +456,21 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (!target) return "No such shore.";
     if (target.discovered) return "Already found.";
-    if (ship.location !== "sea" && ship.location !== "europe" && !hasDock(state, ship.location)) {
+    const locIsle =
+      ship.location === "sea" || ship.location === "europe"
+        ? null
+        : state.islands.find((i) => i.id === ship.location);
+    if (locIsle?.owned && !hasDock(state, locIsle.id)) {
       return "Need a dock to leave.";
     }
     const next = {
       ...state,
-      ships: state.ships.map((s) =>
-        s.id === ship.id
-          ? {
-              ...s,
-              mission: "explore" as const,
-              dest: id,
-              exploreTarget: id,
-              location: "sea" as const,
-              eta: 5,
-            }
-          : s,
-      ),
+      ships: state.ships.map((s) => {
+        if (s.id !== ship.id) return s;
+        const moved = { ...s, cargo: { ...s.cargo } };
+        depart(moved, id, "explore", id);
+        return moved;
+      }),
     };
     notify(next, `${ship.name} hunts the horizon for ${target.name}.`, "info");
     set(next);
@@ -484,16 +485,14 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (!target?.discovered) return "Unknown waters.";
     if (ship.location === id) return "Already there.";
-    if (ship.location !== "europe" && ship.location !== "sea" && !hasDock(state, ship.location)) {
-      return "Need a dock.";
-    }
     const next = {
       ...state,
-      ships: state.ships.map((s) =>
-        s.id === ship.id
-          ? { ...s, mission: "transfer" as const, dest: id, location: "sea" as const, eta: 4 }
-          : s,
-      ),
+      ships: state.ships.map((s) => {
+        if (s.id !== ship.id) return s;
+        const moved = { ...s, cargo: { ...s.cargo } };
+        depart(moved, id, "transfer");
+        return moved;
+      }),
     };
     set(next);
     scheduleSave(next);
@@ -630,7 +629,11 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!ship) return;
     const next = {
       ...state,
-      ships: state.ships.map((s) => (s.id === ship.id ? { ...s, held } : s)),
+      ships: state.ships.map((s) =>
+        s.id === ship.id
+          ? { ...s, held, waitReason: held && s.mission === "idle" ? "Held in port" : undefined }
+          : s,
+      ),
     };
     set(next);
     scheduleSave(next);
@@ -747,7 +750,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const next = {
       ...state,
       ships: state.ships.map((s) =>
-        s.id === ship.id ? { ...s, order: null, held: false } : s,
+        s.id === ship.id ? { ...s, order: null, held: false, waitReason: undefined } : s,
       ),
     };
     notify(next, `${ship.name} is yours again. No loop.`, "info");

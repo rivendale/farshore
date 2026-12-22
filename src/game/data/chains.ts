@@ -1,10 +1,13 @@
-import { BUILDING_BY_ID } from "@/game/data/catalog";
+import { BUILDING_BY_ID, goodName, tileAllows, totalStock } from "@/game/data/catalog";
 import type {
   BuildingId,
+  BuildingInst,
   ChainId,
   GameState,
   GoodId,
   Island,
+  IslandId,
+  ProdStatus,
   Ship,
   ShipOrder,
 } from "@/game/types";
@@ -141,6 +144,153 @@ export function chainStatus(island: Island, chain: ChainId): ChainStatus {
   return idle ? "building" : "running";
 }
 
+export function effectiveProdStatus(b: BuildingInst): ProdStatus {
+  if (b.prodStatus) return b.prodStatus;
+  return b.idle ? "unstaffed" : "working";
+}
+
+export function buildingDiagnostic(
+  state: GameState,
+  island: Island,
+  b: BuildingInst,
+): { status: ProdStatus; headline: string; detail?: string } {
+  const def = BUILDING_BY_ID[b.type];
+  const crewCount = state.colonists.filter((c) => c.jobId === b.id).length;
+  const status = effectiveProdStatus(b);
+  if (def.workers <= 0) {
+    return { status: "working", headline: "Standing" };
+  }
+  if (status === "missing-input") {
+    if (b.missingGood) {
+      const name = goodName(b.missingGood).toLowerCase();
+      return {
+        status,
+        headline: `Needs ${b.missingNeed ?? 1} ${name} · ${b.missingHave ?? 0} in stores`,
+        detail: `Supply ${name} so ${def.name} can run.`,
+      };
+    }
+    return { status, headline: `Waiting on input · ${crewCount}/${def.workers}` };
+  }
+  if (status === "storage-full") {
+    return {
+      status,
+      headline: `Stores full (${totalStock(island.storage)}/${island.storageCap})`,
+      detail: "Build a warehouse or export goods.",
+    };
+  }
+  if (status === "unordered") {
+    const chain = chainOfBuilding(b.type);
+    return {
+      status,
+      headline: `Unordered · ${crewCount}/${def.workers} hands`,
+      detail: chain
+        ? `Name the ${CHAIN_BY_ID[chain].name.toLowerCase()} fortune to staff this.`
+        : undefined,
+    };
+  }
+  if (status === "unstaffed") {
+    return {
+      status,
+      headline: `Unstaffed · ${crewCount}/${def.workers} hands`,
+    };
+  }
+  if (status === "working" && crewCount < def.workers) {
+    return {
+      status: "working",
+      headline: `Partial crew · ${crewCount}/${def.workers}`,
+    };
+  }
+  return {
+    status: "working",
+    headline: `Working · ${crewCount}/${def.workers}`,
+  };
+}
+
+export type Blocker = {
+  kind: "missing-input" | "storage-full" | "unstaffed" | "ship-waiting" | "unordered";
+  label: string;
+  action:
+    | { type: "tile"; islandId: IslandId; x: number; y: number }
+    | { type: "ship"; shipId: string }
+    | { type: "orders"; islandId: IslandId };
+};
+
+export function islandBlocker(state: GameState, island: Island): Blocker | null {
+  if (island.owned) {
+    const missing = island.buildings.find((b) => effectiveProdStatus(b) === "missing-input");
+    if (missing) {
+      const def = BUILDING_BY_ID[missing.type];
+      const label = missing.missingGood
+        ? `${def.name} needs ${missing.missingNeed ?? 1} ${goodName(missing.missingGood).toLowerCase()} · ${missing.missingHave ?? 0} available`
+        : `${def.name} waiting on inputs`;
+      return {
+        kind: "missing-input",
+        label,
+        action: { type: "tile", islandId: island.id, x: missing.x, y: missing.y },
+      };
+    }
+
+    const fullBld = island.buildings.find((b) => effectiveProdStatus(b) === "storage-full");
+    if (fullBld) {
+      const empty = island.tiles.find(
+        (t) =>
+          tileAllows(BUILDING_BY_ID.warehouse, island, t.x, t.y) &&
+          !island.buildings.some((b) => b.x === t.x && b.y === t.y),
+      );
+      return {
+        kind: "storage-full",
+        label: `Stores full (${totalStock(island.storage)}/${island.storageCap}) · Build a warehouse`,
+        action: empty
+          ? { type: "tile", islandId: island.id, x: empty.x, y: empty.y }
+          : { type: "tile", islandId: island.id, x: fullBld.x, y: fullBld.y },
+      };
+    }
+
+    const unstaffed = island.buildings.find(
+      (b) => BUILDING_BY_ID[b.type].workers > 0 && effectiveProdStatus(b) === "unstaffed",
+    );
+    if (unstaffed) {
+      const def = BUILDING_BY_ID[unstaffed.type];
+      const crew = state.colonists.filter((c) => c.jobId === unstaffed.id).length;
+      return {
+        kind: "unstaffed",
+        label: `${def.name} unstaffed · ${crew}/${def.workers} hands`,
+        action: { type: "tile", islandId: island.id, x: unstaffed.x, y: unstaffed.y },
+      };
+    }
+  }
+
+  const waitingShip = state.ships.find(
+    (s) => s.mission === "idle" && !s.held && Boolean(s.waitReason),
+  );
+  if (waitingShip && waitingShip.waitReason) {
+    return {
+      kind: "ship-waiting",
+      label: `${waitingShip.name}: ${waitingShip.waitReason}`,
+      action: { type: "ship", shipId: waitingShip.id },
+    };
+  }
+
+  if (island.owned) {
+    const unordered = island.buildings.find(
+      (b) => BUILDING_BY_ID[b.type].workers > 0 && effectiveProdStatus(b) === "unordered",
+    );
+    if (unordered) {
+      const def = BUILDING_BY_ID[unordered.type];
+      const chain = chainOfBuilding(unordered.type);
+      return {
+        kind: "unordered",
+        label: chain
+          ? `${def.name} idle · Name ${CHAIN_BY_ID[chain].name.toLowerCase()} fortune`
+          : `${def.name} unordered`,
+        action: { type: "orders", islandId: island.id },
+      };
+    }
+  }
+
+  return null;
+}
+
 export function chainHint(island: Island, chain: ChainId): string {
   const def = CHAIN_BY_ID[chain];
   const status = chainStatus(island, chain);
@@ -152,7 +302,16 @@ export function chainHint(island: Island, chain: ChainId): string {
   if (status === "building") {
     const missing = def.buildings.filter((id) => !island.buildings.some((b) => b.type === id));
     if (missing.length) return `Still need: ${BUILDING_BY_ID[missing[0]].name}.`;
-    return "Hands are short, or the mill is waiting on input.";
+    const blocked = island.buildings.find((b) => def.buildings.includes(b.type) && b.idle);
+    if (blocked) {
+      const st = effectiveProdStatus(blocked);
+      if (st === "missing-input" && blocked.missingGood) {
+        return `${BUILDING_BY_ID[blocked.type].name} needs ${blocked.missingNeed ?? 1} ${goodName(blocked.missingGood).toLowerCase()} (${blocked.missingHave ?? 0} available).`;
+      }
+      if (st === "storage-full") return "Stores full — build a warehouse or export.";
+      if (st === "unordered") return "Name this fortune so the island staffs it.";
+    }
+    return "Needs hands to staff this work.";
   }
   return "Running. The island staffs this.";
 }
