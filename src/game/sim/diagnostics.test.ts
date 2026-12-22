@@ -197,7 +197,16 @@ describe("Farshore simulation diagnostics & voyages", () => {
     assert.equal(afterWait.ships[0].mission, "idle");
     assert.equal(afterWait.ships[0].waitReason, "Waiting for exportable planks");
 
-    // Full cargo hold -> tickDay reports Hold is full and keeps ship docked.
+    // loadChainCargo directly on a full hold returns 0 and reports "Hold is full".
+    const fullProbe: Ship = {
+      ...ship,
+      cargo: { planks: ship.cargoCap },
+      cargoCap: ship.cargoCap,
+    };
+    assert.equal(loadChainCargo(state, fullProbe, "haven", "timber"), 0);
+    assert.equal(fullProbe.waitReason, "Hold is full");
+
+    // Pre-filled full cargo hold with standing order at home dock departs for Europe immediately on tickDay.
     const fullState = createGame("england", 1);
     const fullHaven = fullState.islands.find((i) => i.id === "haven")!;
     fullHaven.orders = ["timber"];
@@ -206,8 +215,11 @@ describe("Farshore simulation diagnostics & voyages", () => {
     fullState.ships[0].order = { chain: "timber", home: "haven" };
     fullState.ships[0].cargo = { planks: fullState.ships[0].cargoCap };
     const afterFull = tickDay(fullState);
-    assert.equal(afterFull.ships[0].location, "haven");
-    assert.equal(afterFull.ships[0].waitReason, "Hold is full");
+    assert.equal(afterFull.ships[0].location, "sea");
+    assert.equal(afterFull.ships[0].dest, "europe");
+    assert.equal(afterFull.ships[0].fromPort, "haven");
+    assert.equal(afterFull.ships[0].voyageDays, 8);
+    assert.equal(afterFull.ships[0].waitReason, undefined);
 
     // Pre-filled ship with space left still tops up and departs in tickRoutes/tickDay.
     fullState.ships[0].cargo = { planks: 2 };
@@ -283,6 +295,20 @@ describe("Farshore simulation diagnostics & voyages", () => {
     };
     assert.equal(voyageOrigin(legacyReturn), "europe");
     assert.equal(voyageProgress(legacyReturn), 0.25);
+
+    // Legacy save: in-flight explore without fromPort infers "haven".
+    const legacyExplore: Ship = {
+      ...ship,
+      fromPort: undefined,
+      voyageDays: undefined,
+      mission: "explore",
+      dest: "cinder",
+      exploreTarget: "cinder",
+      location: "sea",
+      eta: 2,
+    };
+    assert.equal(voyageOrigin(legacyExplore), "haven");
+    assert.equal(voyageProgress(legacyExplore), 0.6);
 
     // Legacy save: island-to-Europe (dest: "europe", no fromPort/voyageDays).
     const legacyOut: Ship = {

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { dirname, resolve as pathResolve } from "node:path";
+import { dirname, resolve as pathResolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const rootDir = pathResolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -32,7 +32,7 @@ export async function resolve(specifier, context, nextResolve) {
     context.parentURL?.startsWith("file://")
   ) {
     const parentDir = dirname(fileURLToPath(context.parentURL));
-    if (parentDir.startsWith(srcDir)) {
+    if (parentDir === srcDir || parentDir.startsWith(srcDir + sep)) {
       const hit = tryFile(pathResolve(parentDir, specifier));
       if (hit) return { url: hit, shortCircuit: true };
     }

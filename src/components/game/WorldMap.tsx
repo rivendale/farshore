@@ -186,6 +186,19 @@ export function WorldMap() {
     onClick: () => void;
     note: string;
   } => {
+    const shipAtSea = !ship || ship.mission !== "idle";
+    const shipPortIsle =
+      ship && ship.location !== "sea" && ship.location !== "europe"
+        ? islands.find((i) => i.id === ship.location) ?? null
+        : null;
+    const shipPortName =
+      ship?.location === "europe" ? "Europe" : shipPortIsle?.name ?? "Haven Isle";
+    const shipPortHasDock = ship
+      ? ship.location === "europe" ||
+        (shipPortIsle?.buildings.some((b) => b.type === "dock") ?? false)
+      : false;
+    const needsHomeDock = Boolean(shipPortIsle?.owned && !shipPortHasDock);
+
     if (destId === "europe") {
       if (!ship) return { label: "No ship", disabled: true, onClick: () => {}, note: "No ship available." };
       if (ship.location === "europe") {
@@ -196,46 +209,47 @@ export function WorldMap() {
           note: `${ship.name} is anchored in Amsterdam.`,
         };
       }
-      const shipHasDock =
-        ship.location === "sea"
-          ? false
-          : islands.find((i) => i.id === ship.location)?.buildings.some((b) => b.type === "dock") ?? false;
+      if (shipAtSea) {
+        return {
+          label: `${ship.name} at sea`,
+          disabled: true,
+          onClick: () => {},
+          note: `${ship.name} is at sea (${ship.eta}d).`,
+        };
+      }
       return {
-        label: `Sail ${ship.name} to Europe`,
-        disabled: ship.mission !== "idle" || !shipHasDock,
+        label: needsHomeDock ? "Need a dock first" : `Sail ${ship.name} to Europe`,
+        disabled: needsHomeDock,
         onClick: () => {
           const msg = sailEurope();
           if (msg) notifyWarn(msg);
         },
-        note: ship.mission !== "idle"
-          ? `${ship.name} is at sea (${ship.eta}d).`
-          : shipHasDock
-            ? "8-day voyage to sell cargo & hire hands."
-            : "Current port needs a dock.",
+        note: needsHomeDock
+          ? `Build a dock on ${shipPortName} to sail to Europe.`
+          : shipPortIsle && !shipPortHasDock
+            ? `No dock at ${shipPortName} (cargo stays ashore) · 8-day voyage to Europe.`
+            : "8-day voyage to sell cargo & hire hands.",
       };
     }
 
     const isle = activeDestIsle!;
     const taken = Boolean(rival?.claimed && rival.islandId === isle.id);
-    const shipAtSea = !ship || ship.mission !== "idle";
-    const shipPortHasDock = ship
-      ? ship.location === "europe" ||
-        (ship.location !== "sea" &&
-          (islands.find((i) => i.id === ship.location)?.buildings.some((b) => b.type === "dock") ??
-            false))
-      : false;
     if (!isle.discovered) {
-      const canSend = Boolean(ship && !shipAtSea && shipPortHasDock);
+      const canSend = Boolean(ship && !shipAtSea && !needsHomeDock);
       const label = !ship
         ? "No ship"
         : shipAtSea
           ? `${ship.name} at sea`
-          : !shipPortHasDock
+          : needsHomeDock
             ? "Need a dock first"
             : `Explore (${ship.name})`;
-      const note = !shipPortHasDock
-        ? `Build a dock at ${ship?.location ?? "Haven"} before exploring.`
-        : `${isle.blurb} 5-day voyage.`;
+      const note = !ship
+        ? "No ship available."
+        : shipAtSea
+          ? `${ship.name} is at sea (${ship.eta}d). ${isle.blurb}`
+          : needsHomeDock
+            ? `Build a dock on ${shipPortName} before exploring.`
+            : `${isle.blurb} 5-day voyage.`;
       return {
         label,
         disabled: !canSend,
@@ -249,9 +263,9 @@ export function WorldMap() {
 
     if (taken && rival) {
       const canRaid = Boolean(
-        ship && ship.mission === "idle" && ship.location === isle.id && militia >= 1 && !war,
+        ship && !shipAtSea && ship.location === isle.id && militia >= 1 && !war,
       );
-      if (ship?.location === isle.id && ship.mission === "idle") {
+      if (ship?.location === isle.id && !shipAtSea) {
         return {
           label: `Raid ${rival.name}`,
           disabled: !canRaid,
@@ -263,14 +277,14 @@ export function WorldMap() {
         };
       }
       return {
-        label: !shipPortHasDock && !shipAtSea ? "Need a dock to leave" : `Sail ${ship?.name ?? "ship"} to ${isle.name}`,
-        disabled: shipAtSea || !shipPortHasDock,
+        label: shipAtSea ? `${ship?.name ?? "Ship"} at sea` : `Sail ${ship?.name ?? "ship"} to ${isle.name}`,
+        disabled: shipAtSea,
         onClick: () => {
           const msg = transferTo(isle.id);
           if (msg) notifyWarn(msg);
         },
-        note: !shipPortHasDock && !shipAtSea
-          ? "Build a dock at your ship's port before sailing."
+        note: shipAtSea
+          ? `${ship?.name ?? "Ship"} is at sea (${ship?.eta ?? 0}d).`
           : `${rival.name} holds this cape (${rival.shipName} undercuts Europe).`,
       };
     }
@@ -278,18 +292,18 @@ export function WorldMap() {
     if (ship && ship.location !== isle.id) {
       const atEurope = ship.location === "europe";
       const destHasDock = isle.buildings.some((b) => b.type === "dock");
-      const disabled = shipAtSea || (atEurope ? !destHasDock : !shipPortHasDock);
-      const label =
-        atEurope && !destHasDock
+      const disabled = shipAtSea || (atEurope && !destHasDock);
+      const label = shipAtSea
+        ? `${ship.name} at sea`
+        : atEurope && !destHasDock
           ? `${isle.name} needs a dock`
-          : !atEurope && !shipPortHasDock && !shipAtSea
-            ? "Need a dock to leave"
-            : `Sail ${ship.name} to ${isle.name}`;
-      const note =
-        atEurope && !destHasDock
+          : `Sail ${ship.name} to ${isle.name}`;
+      const note = shipAtSea
+        ? `${ship.name} is at sea (${ship.eta}d).`
+        : atEurope && !destHasDock
           ? `Build a dock on ${isle.name} before sailing home from Europe.`
-          : !atEurope && !shipPortHasDock && !shipAtSea
-            ? "Build a dock at your ship's port before sailing."
+          : shipPortIsle && !shipPortHasDock
+            ? `No dock at ${shipPortName} — sailing away with current hold.`
             : isle.owned
               ? `${isle.blurb} (${atEurope ? "8d from Europe" : "4d"})`
               : isle.native
@@ -332,7 +346,7 @@ export function WorldMap() {
       className="absolute inset-0 flex flex-col overflow-hidden bg-bg"
       style={{ paddingTop: hudHeight }}
     >
-      <div ref={chartRef} className="relative min-h-[5rem] flex-1 overflow-hidden">
+      <div ref={chartRef} className="relative min-h-0 flex-1 overflow-hidden">
         <img
           src={asset("/game/scenes/chart.jpg")}
           alt="Nautical chart of the archipelago"
@@ -552,8 +566,14 @@ export function WorldMap() {
           })}
       </div>
 
-      <section className="relative z-20 flex max-h-[min(44dvh,calc(100%-5rem))] min-h-0 shrink-0 flex-col border-t border-border bg-surface/95 backdrop-blur-sm">
-        <div className="mx-auto flex w-full max-w-lg shrink-0 items-center gap-2 px-3 py-2">
+      <section
+        className={`relative z-20 shrink-0 border-t border-border bg-surface/95 backdrop-blur-sm ${
+          sheetOpen
+            ? "flex max-h-[min(44dvh,calc(100%-5rem))] short-landscape:max-h-[82%] min-h-0 flex-col"
+            : ""
+        }`}
+      >
+        <div className="mx-auto flex min-h-[3.75rem] w-full max-w-lg shrink-0 items-center gap-2 px-3 py-2">
           <button
             type="button"
             onClick={() => setSheetOpen((v) => !v)}

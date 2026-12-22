@@ -27,7 +27,7 @@ export function Inspector() {
   // clear of a notch on the right.
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:inset-x-auto short-landscape:top-[calc(var(--hud-h,112px)+0.5rem)] short-landscape:right-[var(--side-panel-right)] short-landscape:w-[var(--side-panel-w)] short-landscape:px-0"
+      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:inset-x-auto short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:right-[var(--side-panel-right)] short-landscape:w-[var(--side-panel-w)] short-landscape:px-0"
       style={{ bottom: navHeight + 8 }}
     >
       <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)] short-landscape:flex short-landscape:h-full short-landscape:flex-col">

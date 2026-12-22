@@ -71,28 +71,40 @@ export function HUD() {
   const blocker = islandBlocker(state, island);
 
   const headerRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const setHudHeight = useUiLayout((s) => s.setHudHeight);
   const setNavHeight = useUiLayout((s) => s.setNavHeight);
 
   useEffect(() => {
     const hEl = headerRef.current;
+    const bEl = barRef.current;
     const nEl = navRef.current;
-    if (!hEl && !nEl) return;
+    if (!hEl && !bEl && !nEl) return;
     const update = () => {
       if (hEl) {
         const h = Math.ceil(hEl.getBoundingClientRect().height);
         setHudHeight(h);
         document.documentElement.style.setProperty("--hud-h", `${h}px`);
       }
+      if (bEl) {
+        const b = Math.ceil(bEl.getBoundingClientRect().bottom);
+        document.documentElement.style.setProperty("--hud-bar-h", `${b}px`);
+      }
       if (nEl) setNavHeight(Math.ceil(nEl.getBoundingClientRect().height));
     };
     update();
     const ro = new ResizeObserver(update);
     if (hEl) ro.observe(hEl);
+    if (bEl) ro.observe(bEl);
     if (nEl) ro.observe(nEl);
     return () => ro.disconnect();
   }, [setHudHeight, setNavHeight]);
+
+  const sideClear =
+    view === "island" && state.sheet !== "none" && state.sheet !== "orders"
+      ? "short-landscape:ml-0 short-landscape:mr-[calc(var(--side-panel-w)+var(--side-panel-right)+0.5rem)] short-landscape:max-w-none"
+      : "";
 
   const handleBlocker = (b: Blocker) => {
     if (b.action.type === "tile") {
@@ -119,7 +131,10 @@ export function HUD() {
   return (
     <>
       <header ref={headerRef} className="safe-t pointer-events-none absolute inset-x-0 top-0 z-30 px-2.5 pt-2">
-        <div className="pointer-events-auto mx-auto flex max-w-lg flex-col gap-1.5 rounded-[var(--radius-lg)] border border-border bg-bg/90 px-2.5 py-2 backdrop-blur-sm">
+        <div
+          ref={barRef}
+          className="pointer-events-auto mx-auto flex max-w-lg flex-col gap-1.5 rounded-[var(--radius-lg)] border border-border bg-bg/90 px-2.5 py-2 backdrop-blur-sm"
+        >
           <div className="flex min-w-0 items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 overflow-hidden">
               <Chip icon="gold" value={gold} />
@@ -173,7 +188,7 @@ export function HUD() {
         </div>
 
         {stores ? (
-          <div className="pointer-events-auto mx-auto mt-1.5 grid max-h-[38dvh] max-w-lg grid-cols-3 gap-2 overflow-y-auto overscroll-contain rounded-[var(--radius-lg)] border border-border bg-bg/95 p-3 backdrop-blur-sm">
+          <div className={`pointer-events-auto mx-auto mt-1.5 grid max-h-[38dvh] max-w-lg grid-cols-3 gap-2 overflow-y-auto overscroll-contain rounded-[var(--radius-lg)] border border-border bg-bg/95 p-3 backdrop-blur-sm ${sideClear}`}>
             {GOODS.map((g) => (
               <span key={g.id} className="inline-flex min-w-0 items-center gap-1.5 text-sm tabular">
                 <GoodIcon id={g.id} className="size-5 shrink-0" />
@@ -184,7 +199,7 @@ export function HUD() {
         ) : null}
 
         {blocker ? (
-          <div className="mx-auto mt-1.5 flex max-w-lg justify-center">
+          <div className={`mx-auto mt-1.5 flex max-w-lg justify-center ${sideClear}`}>
             <button
               type="button"
               onClick={() => handleBlocker(blocker)}
@@ -200,7 +215,7 @@ export function HUD() {
         {state.log[0] &&
         (!blocker || state.log[0].tone === "warn" || state.log[0].tone === "bad") ? (
           <div
-            className={`mx-auto mt-1.5 max-w-lg rounded-[var(--radius-sm)] border px-3 py-1 text-center text-[11px] leading-snug backdrop-blur-sm ${
+            className={`mx-auto mt-1.5 max-w-lg rounded-[var(--radius-sm)] border px-3 py-1 text-center text-[11px] leading-snug backdrop-blur-sm ${sideClear} ${
               state.log[0].tone === "bad"
                 ? "border-bad/60 bg-bg/92 text-fg"
                 : state.log[0].tone === "warn"
@@ -213,7 +228,7 @@ export function HUD() {
         ) : null}
 
         {war ? (
-          <div className="mx-auto mt-1.5 flex max-w-lg justify-center">
+          <div className={`mx-auto mt-1.5 flex max-w-lg justify-center ${sideClear}`}>
             <button
               type="button"
               className="pointer-events-auto flex min-h-[44px] items-center justify-center rounded-full border border-bad/70 bg-bg/92 px-4 text-xs font-medium text-fg shadow-[var(--shadow-panel)] backdrop-blur-sm"

@@ -22,6 +22,7 @@ export const FOOD_EXPORT_RESERVE = 12;
 
 export function voyageOrigin(ship: Ship): IslandId | "europe" {
   if (ship.fromPort) return ship.fromPort;
+  if (ship.mission === "explore") return "haven";
   return ship.dest === "europe" ? "haven" : "europe";
 }
 
@@ -166,9 +167,13 @@ function tickShipOrder(state: GameState, ship: Ship) {
     return;
   }
   if (ship.location === home) {
+    const isle = state.islands.find((i) => i.id === home);
+    const hasDock = isle?.buildings.some((b) => b.type === "dock") ?? false;
     const n = loadChainCargo(state, ship, home, chain);
-    if (n <= 0) return;
-    depart(ship, "europe");
+    if (n > 0 || (hasDock && totalStock(ship.cargo) >= ship.cargoCap)) {
+      depart(ship, "europe");
+      return;
+    }
     return;
   }
   if (ship.location !== "sea") depart(ship, home);

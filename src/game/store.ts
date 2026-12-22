@@ -409,7 +409,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const ship = selectedShip(state);
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (ship.location === "europe") return "Already in Europe.";
-    if (ship.location !== "sea" && !hasDock(state, ship.location)) {
+    const locIsle = ship.location === "sea" ? null : state.islands.find((i) => i.id === ship.location);
+    if (locIsle?.owned && !hasDock(state, locIsle.id)) {
       return "Need a dock to sail to Europe.";
     }
     const next = {
@@ -455,7 +456,11 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (!target) return "No such shore.";
     if (target.discovered) return "Already found.";
-    if (ship.location !== "sea" && ship.location !== "europe" && !hasDock(state, ship.location)) {
+    const locIsle =
+      ship.location === "sea" || ship.location === "europe"
+        ? null
+        : state.islands.find((i) => i.id === ship.location);
+    if (locIsle?.owned && !hasDock(state, locIsle.id)) {
       return "Need a dock to leave.";
     }
     const next = {
@@ -480,9 +485,6 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (!ship || ship.mission !== "idle") return "The ship is at sea.";
     if (!target?.discovered) return "Unknown waters.";
     if (ship.location === id) return "Already there.";
-    if (ship.location !== "europe" && ship.location !== "sea" && !hasDock(state, ship.location)) {
-      return "Need a dock.";
-    }
     const next = {
       ...state,
       ships: state.ships.map((s) => {
