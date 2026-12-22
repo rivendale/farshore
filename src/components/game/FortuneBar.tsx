@@ -57,13 +57,10 @@ function FortuneSheet() {
 
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:z-40"
-      style={{
-        bottom: navHeight + 8,
-        maxHeight: "calc(100dvh - var(--hud-h, 112px) - var(--nav-h, 64px) - 16px)",
-      }}
+      className="pointer-events-none absolute inset-x-0 z-20 flex flex-col max-h-[calc(100dvh_-_var(--hud-h,112px)_-_var(--nav-h,64px)_-_16px)] px-3 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:z-40 short-landscape:max-h-none"
+      style={{ bottom: navHeight + 8 }}
     >
-      <div className="pointer-events-auto mx-auto flex max-h-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
+      <div className="pointer-events-auto mx-auto flex min-h-0 w-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
         <div className="flex shrink-0 items-center justify-between px-4 pt-3">
           <p className="font-display text-lg leading-none">Your fortunes</p>
           <button
