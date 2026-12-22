@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { GoodIcon } from "@/components/game/GoodIcon";
 import { ART, BUILDING_BY_ID, BUILDINGS, TRIBES, goodName, isUnlocked, stockHas, tileAllows } from "@/game/data/catalog";
-import { chainOfBuilding, CHAIN_BY_ID } from "@/game/data/chains";
+import { buildingDiagnostic, chainOfBuilding, CHAIN_BY_ID } from "@/game/data/chains";
 import {
   JOB_PROFESSION,
   joblessOn,
@@ -13,19 +13,23 @@ import {
 import { adjacentChop } from "@/game/sim/world";
 import { enemyPower, hasStockade, houseFaction, isLandingTile, playerPower, warLabel } from "@/game/sim/war";
 import { useGame } from "@/game/store";
+import { useUiLayout } from "@/game/ui-layout";
 import type { BuildingId, GoodId, Stock } from "@/game/types";
 import { Hammer, Trash2, X } from "lucide-react";
 
 export function Inspector() {
   const sheet = useGame((s) => s.sheet);
   const close = useGame((s) => s.closeSheet);
+  const navHeight = useUiLayout((s) => s.navHeight);
   if (sheet === "none" || sheet === "orders") return null;
   // On a phone held sideways a bottom sheet covered nearly the whole map, so there it
-  // becomes a side panel on the right, from below the header (top bar, status row and
-  // log line, about 116px with touch-sized buttons) to above the bottom bar, clear of a
-  // notch on the right.
+  // becomes a side panel on the right, from below the header to above the bottom bar,
+  // clear of a notch on the right.
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[4.6rem] z-20 px-3 short-landscape:inset-x-auto short-landscape:top-[7.5rem] short-landscape:right-[var(--side-panel-right)] short-landscape:w-[var(--side-panel-w)] short-landscape:px-0">
+    <div
+      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:inset-x-auto short-landscape:top-[calc(var(--hud-h,112px)+0.5rem)] short-landscape:right-[var(--side-panel-right)] short-landscape:w-[var(--side-panel-w)] short-landscape:px-0"
+      style={{ bottom: navHeight + 8 }}
+    >
       <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)] short-landscape:flex short-landscape:h-full short-landscape:flex-col">
         <div className="flex items-center justify-between px-4 pt-3">
           <p className="font-display text-lg leading-none">
@@ -34,7 +38,7 @@ export function Inspector() {
           <button
             type="button"
             onClick={close}
-            className="flex size-10 items-center justify-center rounded-[var(--radius-sm)] text-muted"
+            className="flex size-11 items-center justify-center rounded-[var(--radius-sm)] text-muted"
             aria-label="Close"
           >
             <X className="size-5" />
@@ -181,18 +185,25 @@ function TileDetail() {
   const want = JOB_PROFESSION[b.type];
   const pool = joblessOn(state, island.id);
   const housed = state.colonists.filter((c) => c.islandId === island.id && c.homeId).length;
+  const diag = buildingDiagnostic(state, island, b);
+  const statusTone =
+    diag.status === "storage-full"
+      ? "border-bad/55 bg-bad/15 text-fg"
+      : diag.status === "missing-input" || diag.status === "unstaffed"
+        ? "border-warn/55 bg-warn/15 text-fg"
+        : diag.status === "unordered"
+          ? "border-border bg-bg-elevated text-muted"
+          : "";
 
   return (
     <div>
       <div className="flex items-center gap-3">
         <img src={ART[b.type]} alt="" className="size-16 object-contain" />
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="font-display text-xl leading-tight">{def.name}</p>
           <p className="text-sm text-muted">
             {def.workers > 0
-              ? b.idle
-                ? `Idle — ${crew.length}/${def.workers} hands`
-                : `Working · ${crew.length}/${def.workers}`
+              ? diag.headline
               : def.category === "house"
                 ? `${residents.length}/${def.popCap} people${
                     houseFaction(b.type) === "tory"
@@ -205,6 +216,21 @@ function TileDetail() {
           </p>
         </div>
       </div>
+      {diag.detail ? (
+        <div className={`mt-2 rounded-[var(--radius-sm)] border px-3 py-2 text-xs ${statusTone}`}>
+          <p>{diag.detail}</p>
+          {diag.status === "unordered" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="mt-2"
+              onClick={() => useGame.setState({ sheet: "orders" })}
+            >
+              Open fortunes
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <p className="mt-2 text-sm leading-relaxed text-muted">{def.blurb}</p>
       {want ? (
         <p className="mt-1 text-xs text-faint">Wants a {professionName(want)} for the fat yield.</p>
@@ -287,7 +313,7 @@ function TileDetail() {
                   key={c.id}
                   type="button"
                   onClick={() => assignJob(c.id)}
-                  className="flex h-10 items-center justify-between rounded-[var(--radius-sm)] border border-border bg-bg-elevated px-3 text-left text-sm"
+                  className="flex min-h-[44px] items-center justify-between rounded-[var(--radius-sm)] border border-border bg-bg-elevated px-3 text-left text-sm"
                 >
                   <span>
                     {c.name}

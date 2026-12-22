@@ -1,5 +1,6 @@
 import {
   BASE_PRICES,
+  BASE_STORAGE_CAP,
   BUILDING_BY_ID,
   FATHERS,
   addStock,
@@ -8,7 +9,9 @@ import {
   houseGold,
   islandPop,
   libertyPercent,
+  totalStock,
 } from "@/game/data/catalog";
+import { buildingWanted } from "@/game/data/chains";
 import { JOB_PROFESSION, professionName, refreshPeople, workerMult, workersOn } from "@/game/data/people";
 import { recoverPrices, tickRoutes } from "@/game/sim/routes";
 import { uid } from "@/game/sim/rng";
@@ -49,7 +52,13 @@ function islandSchool(state: GameState, island: Island) {
 
 function refreshStorageCap(island: Island) {
   island.storageCap =
-    70 + island.buildings.reduce((n, b) => n + BUILDING_BY_ID[b.type].storageBonus, 0);
+    BASE_STORAGE_CAP + island.buildings.reduce((n, b) => n + BUILDING_BY_ID[b.type].storageBonus, 0);
+}
+
+function clearMissing(b: Island["buildings"][number]) {
+  delete b.missingGood;
+  delete b.missingNeed;
+  delete b.missingHave;
 }
 
 function tickIsland(state: GameState, island: Island) {
@@ -59,9 +68,32 @@ function tickIsland(state: GameState, island: Island) {
   const foodMult = nation === "france" ? 1.22 : 1;
   const school = islandSchool(state, island);
   const stock = { ...island.storage };
+  const orders = island.orders ?? [];
+
+  for (const b of island.buildings) {
+    const def = BUILDING_BY_ID[b.type];
+    clearMissing(b);
+    if (def.workers <= 0) {
+      b.idle = false;
+      b.prodStatus = "working";
+      continue;
+    }
+    const crewCount = workersOn(state, b.id).length;
+    if (crewCount === 0) {
+      b.idle = true;
+      b.prodStatus = !buildingWanted(b.type, orders) ? "unordered" : "unstaffed";
+    } else {
+      b.idle = false;
+      b.prodStatus = "working";
+    }
+  }
 
   const staffed = island.buildings
-    .map((b) => ({ b, def: BUILDING_BY_ID[b.type], mult: workerMult(state, b.id, b.type) }))
+    .map((b) => ({
+      b,
+      def: BUILDING_BY_ID[b.type],
+      mult: workerMult(state, b.id, b.type),
+    }))
     .filter((x) => x.def.workers === 0 || x.mult > 0)
     .sort((a, b) => a.def.priority - b.def.priority);
 
@@ -73,38 +105,76 @@ function tickIsland(state: GameState, island: Island) {
       const extra = k === "food" ? foodMult : 1;
       out[k as GoodId] = Math.max(1, Math.round(v * extra * school * mult));
     }
+    const outTotal = totalStock(out);
+    const room = Math.max(0, island.storageCap - totalStock(stock));
+    if (outTotal > 0 && room <= 0) {
+      b.prodStatus = "storage-full";
+      b.idle = true;
+      continue;
+    }
     Object.assign(stock, addStock(stock, out, island.storageCap));
+    b.prodStatus = "working";
     b.idle = false;
   }
 
   for (const { b, def, mult } of staffed) {
     if (def.category !== "refine") continue;
-    const ok = Object.entries(def.consumes).every(([k, v]) => get(stock, k as GoodId) >= (v ?? 0));
-    if (!ok) {
+    const missing = Object.entries(def.consumes).find(
+      ([k, v]) => get(stock, k as GoodId) < (v ?? 0),
+    );
+    if (missing) {
+      const [k, v] = missing;
+      b.prodStatus = "missing-input";
+      b.missingGood = k as GoodId;
+      b.missingNeed = v ?? 0;
+      b.missingHave = Math.floor(get(stock, k as GoodId));
       b.idle = true;
       continue;
     }
-    for (const [k, v] of Object.entries(def.consumes)) take(stock, k as GoodId, v ?? 0);
     const out: Stock = {};
     for (const [k, v] of Object.entries(def.produces)) {
       if (v) out[k as GoodId] = Math.max(1, Math.round(v * school * mult));
     }
+    const consumedTotal = Object.values(def.consumes).reduce((a, v) => a + (v ?? 0), 0);
+    const producedTotal = totalStock(out);
+    const netRoom = island.storageCap - (totalStock(stock) - consumedTotal);
+    const minNeeded = Math.min(producedTotal, consumedTotal);
+    if (producedTotal > 0 && (netRoom <= 0 || netRoom < minNeeded)) {
+      b.prodStatus = "storage-full";
+      b.idle = true;
+      continue;
+    }
+    for (const [k, v] of Object.entries(def.consumes)) take(stock, k as GoodId, v ?? 0);
     Object.assign(stock, addStock(stock, out, island.storageCap));
+    b.prodStatus = "working";
     b.idle = false;
   }
 
   for (const { b, def } of staffed) {
     if (def.id !== "barracks") continue;
-    if (get(stock, "muskets") >= 1 && get(stock, "food") >= 1) {
-      take(stock, "muskets", 1);
-      take(stock, "food", 1);
-      const crew = workersOn(state, b.id);
-      const bonus = crew.some((c) => c.profession === "soldier") ? 2 : 1;
-      state.militia += bonus;
-      b.idle = false;
-    } else {
+    if (get(stock, "muskets") < 1) {
+      b.prodStatus = "missing-input";
+      b.missingGood = "muskets";
+      b.missingNeed = 1;
+      b.missingHave = Math.floor(get(stock, "muskets"));
       b.idle = true;
+      continue;
     }
+    if (get(stock, "food") < 1) {
+      b.prodStatus = "missing-input";
+      b.missingGood = "food";
+      b.missingNeed = 1;
+      b.missingHave = Math.floor(get(stock, "food"));
+      b.idle = true;
+      continue;
+    }
+    take(stock, "muskets", 1);
+    take(stock, "food", 1);
+    const crew = workersOn(state, b.id);
+    const bonus = crew.some((c) => c.profession === "soldier") ? 2 : 1;
+    state.militia += bonus;
+    b.prodStatus = "working";
+    b.idle = false;
   }
 
   for (const { def } of staffed) {
@@ -181,6 +251,9 @@ function tickShips(state: GameState) {
     if (ship.mission === "idle" || ship.eta <= 0) continue;
     ship.eta -= 1;
     if (ship.eta > 0) continue;
+    ship.fromPort = undefined;
+    ship.voyageDays = undefined;
+    ship.waitReason = undefined;
     if (ship.mission === "europe") {
       ship.location = "europe";
       ship.mission = "idle";

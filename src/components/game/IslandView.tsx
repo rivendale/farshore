@@ -1,7 +1,10 @@
 import { ART, BUILDING_BY_ID, PERSON_ART, SMOKE_BUILDINGS, TILE_ART } from "@/game/data/catalog";
+import { effectiveProdStatus } from "@/game/data/chains";
 import { GoodIcon } from "@/components/game/GoodIcon";
 import { useGame } from "@/game/store";
-import type { BuildingId, GoodId, ProfessionId } from "@/game/types";
+import { useUiLayout } from "@/game/ui-layout";
+import type { BuildingId, GoodId, ProdStatus, ProfessionId } from "@/game/types";
+import { AlertTriangle, PackageX, Pause, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 
@@ -29,9 +32,8 @@ const PAD = 48;
 const MIN_TILE_PX = 56;
 /** A building's sprite box, world px (it stands on its tile and rises above it). */
 const SPRITE = TW * 0.94;
-/** Screen space the HUD (top) and the fortune bar (bottom) cover over this view, px. */
-const OVERLAY_TOP = 88;
-const OVERLAY_BOTTOM = 64;
+/** Screen space the fortune bar covers at the foot of this view, px. */
+const OVERLAY_BOTTOM = 68;
 
 function iso(x: number, y: number, n: number) {
   return { cx: PAD + ((x - y + (n - 1)) * TW) / 2 + TW / 2, cy: PAD_TOP + ((x + y) * TH) / 2 + TH / 2 };
@@ -168,6 +170,8 @@ async function paintGround(
     blur: number,
     fill: CanvasPattern | string,
     cut?: { scale: number; blur: number },
+    offsetX = 0,
+    offsetY = 0,
   ) => {
     lc.setTransform(1, 0, 0, 1, 0, 0);
     lc.clearRect(0, 0, layer.width, layer.height);
@@ -180,7 +184,7 @@ async function paintGround(
       // Coastal tiles get a per-tile wobble in size and position, so the outline reads
       // as a natural coast rather than the grid's diamond. Deterministic per tile.
       const j = coastal(t.x, t.y) ? jitter(t.x, t.y) : { s: 0, dx: 0, dy: 0 };
-      diamond(lc, cx + j.dx, cy + j.dy, scale + j.s);
+      diamond(lc, cx + j.dx + offsetX, cy + j.dy + offsetY, scale + j.s);
       lc.fill();
     }
     if (cut) {
@@ -191,7 +195,7 @@ async function paintGround(
         // The same per-tile wobble as the outer edge, so the ring keeps its width.
         const { cx, cy } = iso(t.x, t.y, n);
         const j = coastal(t.x, t.y) ? jitter(t.x, t.y) : { s: 0, dx: 0, dy: 0 };
-        diamond(lc, cx + j.dx, cy + j.dy, cut.scale + j.s);
+        diamond(lc, cx + j.dx + offsetX, cy + j.dy + offsetY, cut.scale + j.s);
         lc.fill();
       }
     }
@@ -211,16 +215,29 @@ async function paintGround(
   soft(land, 1.5, 12, "rgba(150, 230, 214, 0.45)");
   // 2. Surf: a soft white ring just off the beach.
   soft(land, 1.42, 4, "rgba(250, 252, 248, 0.85)", { scale: 1.3, blur: 4 });
+  // 2b. Coastal shelf / cliff shadow beneath the sand layer for perceived elevation.
+  soft(land, 1.27, 4, "rgba(26, 20, 14, 0.58)", undefined, 1, 9);
+  soft(land, 1.25, 2.5, "rgba(88, 69, 48, 0.52)", undefined, 0, 5);
   // 3. Beach: sand under every land tile, feathered, so the shoreline is a curve of
   //    sand rather than the grid's staircase.
   soft(land, 1.26, 9, pattern.sand);
 
   // 4. The ground itself, one layer per terrain, each a soft-edged mask of its tiles
-  //    filled with its texture. Neighbouring terrains blend over a few pixels instead of
-  //    meeting at the grid's hard diamonds, which is what makes the island read as painted.
-  for (const kind of ["grass", "forest", "hills"] as const) {
-    const tiles = land.filter((t) => t.terrain === kind);
-    if (tiles.length) soft(tiles, 1.12, 7, pattern[kind]);
+  //    filled with its texture plus subtle directional shading from an upper-left sun.
+  const grassTiles = land.filter((t) => t.terrain === "grass");
+  if (grassTiles.length) soft(grassTiles, 1.12, 7, pattern.grass);
+
+  const forestTiles = land.filter((t) => t.terrain === "forest");
+  if (forestTiles.length) {
+    soft(forestTiles, 1.12, 8, "rgba(10, 22, 12, 0.24)", undefined, 5, 6);
+    soft(forestTiles, 1.12, 7, pattern.forest);
+  }
+
+  const hillTiles = land.filter((t) => t.terrain === "hills");
+  if (hillTiles.length) {
+    soft(hillTiles, 1.13, 8, "rgba(18, 20, 16, 0.30)", undefined, 6, 7);
+    soft(hillTiles, 1.12, 7, pattern.hills);
+    soft(hillTiles, 1.0, 6, "rgba(255, 246, 220, 0.14)", undefined, -4, -4);
   }
 
   // Sand tiles inland of the beach (the beach itself is painted above).
@@ -236,6 +253,11 @@ export function IslandView() {
   const colonists = useGame((s) => s.colonists);
   const ships = useGame((s) => s.ships);
   const speed = useGame((s) => s.speed);
+  const hudHeight = useUiLayout((s) => s.hudHeight);
+  const hudHeightRef = useRef(hudHeight);
+  hudHeightRef.current = hudHeight;
+  const userMovedRef = useRef(false);
+  const lastSizeRef = useRef({ w: 0, h: 0 });
   const live = speed > 0;
   const wrapRef = useRef<HTMLDivElement>(null);
   const groundRef = useRef<HTMLCanvasElement>(null);
@@ -298,25 +320,37 @@ export function IslandView() {
     const w = el.clientWidth;
     // The HUD bar sits over the top of this view and the fortune bar over its foot:
     // frame the island in the space between them.
-    const top = OVERLAY_TOP;
-    const h = Math.max(120, el.clientHeight - OVERLAY_TOP - OVERLAY_BOTTOM);
+    const top = Math.max(88, hudHeightRef.current);
+    const h = Math.max(120, el.clientHeight - top - OVERLAY_BOTTOM);
     const bw = landBox.x1 - landBox.x0;
     const bh = landBox.y1 - landBox.y0;
     const fitZ = Math.min(w / bw, h / bh, 1.6);
     // Never shrink a tile below a tappable size: a narrow phone pans the island instead.
     const z = Math.max(fitZ, MIN_TILE_PX / TW);
+    lastSizeRef.current = { w, h: el.clientHeight };
     setCam({ x: (w - bw * z) / 2 - landBox.x0 * z, y: top + (h - bh * z) / 2 - landBox.y0 * z, z });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world.width, world.height, landBox.x0, landBox.y0, landBox.x1, landBox.y1]);
 
   useEffect(() => {
+    userMovedRef.current = false;
     fit();
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(fit);
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      if (w !== lastSizeRef.current.w || h !== lastSizeRef.current.h || !userMovedRef.current) {
+        fit();
+      }
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [fit, island.id]);
+
+  useEffect(() => {
+    if (!userMovedRef.current) fit();
+  }, [fit, hudHeight]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -333,7 +367,10 @@ export function IslandView() {
     if (!drag.current.active || drag.current.pinching) return;
     const dx = e.clientX - drag.current.x;
     const dy = e.clientY - drag.current.y;
-    if (Math.hypot(dx, dy) > 8) drag.current.moved = true;
+    if (Math.hypot(dx, dy) > 8) {
+      drag.current.moved = true;
+      userMovedRef.current = true;
+    }
     setCam((c) => ({ ...c, x: drag.current.cx + dx, y: drag.current.cy + dy }));
   };
 
@@ -418,6 +455,7 @@ export function IslandView() {
     e.preventDefault();
     const el = wrapRef.current;
     if (!el) return;
+    userMovedRef.current = true;
     const rect = el.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -437,6 +475,7 @@ export function IslandView() {
   };
   const onTouchMove = (e: React.TouchEvent) => {
     if (!drag.current.pinching || e.touches.length < 2) return;
+    userMovedRef.current = true;
     const [a, b] = [e.touches[0], e.touches[1]];
     const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     const nextZ = Math.min(1.8, Math.max(MIN_TILE_PX / TW * 0.8, drag.current.z * (dist / Math.max(1, drag.current.dist))));
@@ -487,7 +526,9 @@ export function IslandView() {
             b && BUILDING_BY_ID[b.type].workers > 0
               ? colonists.find((c) => c.jobId === b.id && c.islandId === island.id)
               : null;
-          const made = b && !b.idle ? primaryGood(b.type) : null;
+          const bStatus: ProdStatus | null = b ? effectiveProdStatus(b) : null;
+          const prodOk = bStatus === "working";
+          const made = b && prodOk ? primaryGood(b.type) : null;
           const docked =
             b?.type === "dock" &&
             ships.some((s) => s.location === island.id && s.mission === "idle");
@@ -499,6 +540,13 @@ export function IslandView() {
             width: w,
             height: w,
           });
+          const shadowAt = (sx: number, sy: number, sw: number, sh: number): React.CSSProperties => ({
+            left: sx - sw / 2 + 4,
+            top: sy - sh / 2 + 2,
+            width: sw,
+            height: sh,
+            background: "radial-gradient(ellipse at center, rgba(8, 12, 10, 0.44) 0%, rgba(8, 12, 10, 0) 72%)",
+          });
           return (
             <div key={`${t.x}-${t.y}`} className="pointer-events-none absolute left-0 top-0" style={{ zIndex: 10 + t.x + t.y }}>
               {sel ? (
@@ -508,29 +556,45 @@ export function IslandView() {
               ) : null}
               {!b && !native
                 ? terrainProps(t, cx, cy).map((pr, i) => (
-                    <img key={i} src={pr.src} alt="" draggable={false} className="absolute max-w-none object-contain" style={{ left: pr.left, top: pr.top, width: pr.size, height: pr.size }} />
+                    <span key={i}>
+                      <span
+                        className="pointer-events-none absolute rounded-full"
+                        style={shadowAt(pr.left + pr.size * 0.5, pr.top + pr.size * 0.88, pr.size * 0.62, pr.size * 0.24)}
+                      />
+                      <img src={pr.src} alt="" draggable={false} className="absolute max-w-none object-contain" style={{ left: pr.left, top: pr.top, width: pr.size, height: pr.size }} />
+                    </span>
                   ))
                 : null}
               {native ? (
-                <img src={ART.village} alt="" draggable={false} className="absolute max-w-none object-contain drop-shadow-sm" style={box(SPRITE)} />
+                <>
+                  <span
+                    className="pointer-events-none absolute rounded-full"
+                    style={shadowAt(cx, cy + TH * 0.14, TW * 0.78, TH * 0.46)}
+                  />
+                  <img src={ART.village} alt="" draggable={false} className="absolute max-w-none object-contain drop-shadow-sm" style={box(SPRITE)} />
+                </>
               ) : null}
               {b ? (
                 <>
+                  <span
+                    className="pointer-events-none absolute rounded-full"
+                    style={shadowAt(cx, cy + TH * 0.14, TW * 0.82, TH * 0.48)}
+                  />
                   <img
                     src={ART[b.type]}
                     alt=""
                     draggable={false}
-                    className={`absolute max-w-none object-contain drop-shadow-sm ${b.idle ? "opacity-70" : ""}`}
+                    className={`absolute max-w-none object-contain drop-shadow-sm ${b.idle ? "opacity-75" : ""}`}
                     style={box(SPRITE)}
                   />
-                  {b.idle ? (
-                    <span className="absolute size-3 rounded-full bg-warn ring-2 ring-bg/60" style={{ left: cx + TW * 0.28, top: cy - SPRITE * 0.7 }} />
+                  {bStatus && bStatus !== "working" ? (
+                    <StatusBadge status={bStatus} left={cx + TW * 0.22} top={cy - SPRITE * 0.74} />
                   ) : faction === "tory" ? (
                     <span className="absolute size-3 rounded-full bg-bad ring-2 ring-bg/60" style={{ left: cx + TW * 0.28, top: cy - SPRITE * 0.7 }} />
                   ) : faction === "patriot" ? (
                     <span className="absolute size-3 rounded-full bg-good ring-2 ring-bg/60" style={{ left: cx + TW * 0.28, top: cy - SPRITE * 0.7 }} />
                   ) : null}
-                  {live && !b.idle && SMOKE_BUILDINGS.has(b.type) ? (
+                  {live && (BUILDING_BY_ID[b.type].category === "house" || prodOk) && SMOKE_BUILDINGS.has(b.type) ? (
                     <span className="absolute" style={{ ...box(SPRITE) }}>
                       <span className="smoke-puff" style={{ animationDelay: delay }} />
                     </span>
@@ -552,13 +616,30 @@ export function IslandView() {
                     />
                   ) : null}
                   {docked ? (
-                    <img
-                      src={ART.sloop}
-                      alt=""
-                      draggable={false}
-                      className={`absolute max-w-none object-contain drop-shadow-sm ${live ? "sloop-bob" : ""}`}
-                      style={{ ...box(TW * 0.7, 0.9), left: cx + TW * 0.05 }}
-                    />
+                    <>
+                      <span
+                        className="pointer-events-none absolute rounded-full"
+                        style={shadowAt(cx + TW * 0.4, cy + TH * 0.85, TW * 0.56, TH * 0.34)}
+                      />
+                      {live ? (
+                        <span
+                          className="pointer-events-none absolute rounded-full border border-fg/30"
+                          style={{
+                            left: cx + TW * 0.14,
+                            top: cy + TH * 0.74,
+                            width: TW * 0.52,
+                            height: TH * 0.28,
+                          }}
+                        />
+                      ) : null}
+                      <img
+                        src={ART.sloop}
+                        alt=""
+                        draggable={false}
+                        className={`absolute max-w-none object-contain drop-shadow-sm ${live ? "sloop-bob" : ""}`}
+                        style={{ ...box(TW * 0.7, 0.9), left: cx + TW * 0.05 }}
+                      />
+                    </>
                   ) : null}
                 </>
               ) : null}
@@ -593,4 +674,31 @@ export function IslandView() {
 
 export function BuildingCaption({ type }: { type: keyof typeof BUILDING_BY_ID }) {
   return BUILDING_BY_ID[type].name;
+}
+
+function StatusBadge({ status, left, top }: { status: ProdStatus; left: number; top: number }) {
+  const cls =
+    status === "storage-full"
+      ? "bg-bad text-fg border-bg/80"
+      : status === "missing-input"
+        ? "bg-warn text-bg border-bg/80"
+        : status === "unstaffed"
+          ? "bg-surface text-warn border-warn/80"
+          : "bg-surface-2 text-muted border-border-strong";
+  return (
+    <span
+      className={`pointer-events-none absolute flex size-5 items-center justify-center rounded-full border shadow-sm ${cls}`}
+      style={{ left, top }}
+    >
+      {status === "storage-full" ? (
+        <PackageX className="size-3" strokeWidth={2.2} />
+      ) : status === "missing-input" ? (
+        <AlertTriangle className="size-3" strokeWidth={2.2} />
+      ) : status === "unstaffed" ? (
+        <Users className="size-3" strokeWidth={2.2} />
+      ) : (
+        <Pause className="size-3" strokeWidth={2.2} />
+      )}
+    </span>
+  );
 }

@@ -13,6 +13,7 @@ import { setSavePersistence, writeSave } from "@/game/persist";
 import { createGame } from "@/game/sim/create";
 import { wireSound } from "@/game/sound";
 import { useGame } from "@/game/store";
+import { useUiLayout } from "@/game/ui-layout";
 import type { PlayView } from "@/game/types";
 import { useEffect } from "react";
 
@@ -38,6 +39,7 @@ export function FarshoreApp() {
   const hydrate = useGame((s) => s.hydrate);
   const tick = useGame((s) => s.tickDay);
   const catchUp = useGame((s) => s.catchUp);
+  const navHeight = useUiLayout((s) => s.navHeight);
 
   useEffect(() => {
     wireSound();
@@ -99,7 +101,7 @@ export function FarshoreApp() {
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-bg text-fg">
-      <div className="absolute inset-0 bottom-[3.6rem] overflow-hidden">
+      <div className="absolute inset-x-0 top-0 overflow-hidden" style={{ bottom: navHeight }}>
         {view === "island" ? <IslandView /> : null}
         {view === "world" ? <WorldMap /> : null}
         {view === "hold" ? <HoldView /> : null}

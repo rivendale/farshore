@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { FATHERS, libertyPercent, totalPop } from "@/game/data/catalog";
 import { factionPops, warLabel } from "@/game/sim/war";
 import { useGame } from "@/game/store";
+import { useUiLayout } from "@/game/ui-layout";
 
 export function CrownView() {
   const state = useGame();
@@ -12,9 +13,13 @@ export function CrownView() {
   const war = state.war && !state.war.resolved ? state.war : null;
   const landingIsle = war ? state.islands.find((i) => i.id === war.islandId) : null;
   const warTitle = war ? warLabel(war.kind, war.landed) : "";
+  const hudHeight = useUiLayout((s) => s.hudHeight);
 
   return (
-    <div className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-36 pt-24">
+    <div
+      className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-36"
+      style={{ paddingTop: Math.max(96, hudHeight + 12) }}
+    >
       <p className="font-display text-sm tracking-[0.18em] text-accent uppercase">The King</p>
       <h2 className="mt-1 font-display text-3xl">
         {state.independent ? "Your republic" : "Your independence"}

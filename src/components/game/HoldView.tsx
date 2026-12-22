@@ -4,6 +4,7 @@ import { GOODS, ISLAND_META, totalStock } from "@/game/data/catalog";
 import { CHAINS, CHAIN_BY_ID } from "@/game/data/chains";
 import { PROFESSIONS, professionName } from "@/game/data/people";
 import { useGame } from "@/game/store";
+import { useUiLayout } from "@/game/ui-layout";
 import type { ChainId, IslandId } from "@/game/types";
 
 function portName(at: IslandId | "europe" | "sea") {
@@ -31,6 +32,7 @@ export function HoldView() {
   const setShipOrder = useGame((s) => s.setShipOrder);
   const clearShipOrder = useGame((s) => s.clearShipOrder);
   const sell = useGame((s) => s.sell);
+  const hudHeight = useUiLayout((s) => s.hudHeight);
 
   const ship = ships.find((s) => s.id === selectedId) ?? ships[0];
   if (!ship) return null;
@@ -40,16 +42,19 @@ export function HoldView() {
   const orderDef = order ? CHAIN_BY_ID[order.chain] : null;
 
   return (
-    <div className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-28 pt-24">
+    <div
+      className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-28"
+      style={{ paddingTop: Math.max(96, hudHeight + 12) }}
+    >
       <p className="font-display text-sm tracking-[0.18em] text-accent uppercase">The ship</p>
       {ships.length > 1 ? (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
           {ships.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => selectShip(s.id)}
-              className={`h-10 rounded-full px-3 text-sm ${
+              className={`min-h-[44px] rounded-full px-3.5 text-sm ${
                 s.id === ship.id ? "bg-primary text-primary-fg" : "border border-border text-muted"
               }`}
             >
@@ -59,7 +64,7 @@ export function HoldView() {
         </div>
       ) : null}
       <h2 className="mt-1 font-display text-3xl">{ship.name}</h2>
-      <p className="mt-2 text-sm text-muted">
+      <p className="mt-2 text-sm text-muted tabular">
         {atSea
           ? `At sea · ${ship.eta} days out`
           : inEurope
@@ -67,6 +72,11 @@ export function HoldView() {
             : `Docked at ${portName(ship.location)}`}
         {` · ${totalStock(ship.cargo)}/${ship.cargoCap} cargo`}
       </p>
+      {ship.waitReason && ship.mission === "idle" ? (
+        <p className="mt-2 rounded-[var(--radius-sm)] border border-warn/50 bg-surface px-3 py-2 text-sm text-fg">
+          {ship.waitReason}
+        </p>
+      ) : null}
 
       {orderDef ? (
         <div className="mt-4 rounded-[var(--radius-lg)] border border-border bg-surface p-4">
@@ -248,7 +258,7 @@ function Mini({
     <button
       type="button"
       onClick={onClick}
-      className="h-9 min-w-9 rounded-[var(--radius-sm)] border border-border bg-surface-2 px-2 text-sm"
+      className="min-h-[44px] min-w-[44px] rounded-[var(--radius-sm)] border border-border bg-surface-2 px-3 text-sm"
     >
       {children}
     </button>

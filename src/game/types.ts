@@ -76,6 +76,8 @@ export type Tile = {
   terrain: Terrain;
 };
 
+export type ProdStatus = "working" | "unstaffed" | "missing-input" | "storage-full" | "unordered";
+
 export type BuildingInst = {
   id: string;
   type: BuildingId;
@@ -84,6 +86,10 @@ export type BuildingInst = {
   filled: number;
   satisfied: boolean;
   idle: boolean;
+  prodStatus?: ProdStatus;
+  missingGood?: GoodId;
+  missingNeed?: number;
+  missingHave?: number;
 };
 
 export type Colonist = {
@@ -149,6 +155,9 @@ export type Ship = {
   location: IslandId | "europe" | "sea";
   dest: IslandId | "europe" | null;
   eta: number;
+  fromPort?: IslandId | "europe";
+  voyageDays?: number;
+  waitReason?: string;
   mission: ShipMission;
   exploreTarget: IslandId | null;
   held: boolean;

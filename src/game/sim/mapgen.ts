@@ -1,4 +1,4 @@
-import { ISLAND_META, MAP_SIZE, TRIBES } from "@/game/data/catalog";
+import { BASE_STORAGE_CAP, ISLAND_META, MAP_SIZE, TRIBES } from "@/game/data/catalog";
 import type { Island, IslandId, NativeState, Terrain, Tile } from "@/game/types";
 import { mulberry32 } from "@/game/sim/rng";
 
@@ -109,7 +109,7 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
     tiles,
     buildings: [],
     storage: id === "haven" ? { food: 60, lumber: 28, planks: 6 } : {},
-    storageCap: 70,
+    storageCap: BASE_STORAGE_CAP,
     native,
     orders: [],
   };

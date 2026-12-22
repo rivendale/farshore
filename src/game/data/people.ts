@@ -225,13 +225,35 @@ export function autoAssign(state: GameState, island: Island) {
       pick.jobId = b.id;
       have = workersOn(state, b.id);
     }
-    b.idle = workersOn(state, b.id).length < def.workers;
   }
 
   for (const b of island.buildings) {
     const def = BUILDING_BY_ID[b.type];
-    if (def.workers <= 0) continue;
-    if (!buildingWanted(b.type, orders) && !workersOn(state, b.id).length) b.idle = true;
+    if (def.workers <= 0) {
+      b.idle = false;
+      b.prodStatus = "working";
+      delete b.missingGood;
+      delete b.missingNeed;
+      delete b.missingHave;
+      continue;
+    }
+    const crewCount = workersOn(state, b.id).length;
+    if (crewCount === 0) {
+      b.idle = true;
+      b.prodStatus = !buildingWanted(b.type, orders) ? "unordered" : "unstaffed";
+      delete b.missingGood;
+      delete b.missingNeed;
+      delete b.missingHave;
+    } else if (b.prodStatus === "missing-input" || b.prodStatus === "storage-full") {
+      // Preserve production bottlenecks recorded by tickIsland().
+      b.idle = true;
+    } else {
+      b.idle = false;
+      b.prodStatus = "working";
+      delete b.missingGood;
+      delete b.missingNeed;
+      delete b.missingHave;
+    }
   }
 }
 
