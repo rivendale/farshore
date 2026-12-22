@@ -56,9 +56,15 @@ function FortuneSheet() {
   const orders = island.orders ?? [];
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 z-20 px-3" style={{ bottom: navHeight + 8 }}>
-      <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
-        <div className="flex items-center justify-between px-4 pt-3">
+    <div
+      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:z-40"
+      style={{
+        bottom: navHeight + 8,
+        maxHeight: "calc(100dvh - var(--hud-h, 112px) - var(--nav-h, 64px) - 16px)",
+      }}
+    >
+      <div className="pointer-events-auto mx-auto flex max-h-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)]">
+        <div className="flex shrink-0 items-center justify-between px-4 pt-3">
           <p className="font-display text-lg leading-none">Your fortunes</p>
           <button
             type="button"
@@ -69,10 +75,10 @@ function FortuneSheet() {
             <X className="size-5" />
           </button>
         </div>
-        <p className="px-4 pt-2 text-sm leading-relaxed text-muted">
+        <p className="shrink-0 px-4 pt-2 text-sm leading-relaxed text-muted">
           Name up to {MAX_ORDERS}. Grain feeds itself. You pick the rest — the island staffs it.
         </p>
-        <div className="max-h-[42vh] overflow-y-auto px-3 pb-3 pt-2">
+        <div className="min-h-0 flex-1 max-h-[42vh] short-landscape:max-h-none overflow-y-auto overscroll-contain px-3 pb-3 pt-2">
           <div className="flex flex-col gap-2">
             {CHAINS.map((c) => {
               const on = orders.includes(c.id);

@@ -91,7 +91,11 @@ export function HUD() {
         const b = Math.ceil(bEl.getBoundingClientRect().bottom);
         document.documentElement.style.setProperty("--hud-bar-h", `${b}px`);
       }
-      if (nEl) setNavHeight(Math.ceil(nEl.getBoundingClientRect().height));
+      if (nEl) {
+        const nh = Math.ceil(nEl.getBoundingClientRect().height);
+        setNavHeight(nh);
+        document.documentElement.style.setProperty("--nav-h", `${nh}px`);
+      }
     };
     update();
     const ro = new ResizeObserver(update);

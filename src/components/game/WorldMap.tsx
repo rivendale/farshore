@@ -569,7 +569,7 @@ export function WorldMap() {
       <section
         className={`relative z-20 shrink-0 border-t border-border bg-surface/95 backdrop-blur-sm ${
           sheetOpen
-            ? "flex max-h-[min(44dvh,calc(100%-5rem))] short-landscape:max-h-[82%] min-h-0 flex-col"
+            ? "flex max-h-[min(44dvh,calc(100%-5rem))] min-h-0 flex-col short-landscape:fixed short-landscape:inset-x-0 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:bottom-[var(--nav-h,64px)] short-landscape:z-40 short-landscape:max-h-none"
             : ""
         }`}
       >

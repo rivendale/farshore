@@ -10,6 +10,7 @@
   --side-panel-right: max(0.5rem, env(safe-area-inset-right));
   --hud-h: 112px;
   --hud-bar-h: 104px;
+  --nav-h: 64px;
 }
 
 @theme {
