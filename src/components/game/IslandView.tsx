@@ -445,7 +445,9 @@ export function IslandView() {
       drag.current.moved = true;
       userMovedRef.current = true;
     }
-    setCam({ ...cam, x: drag.current.cx + dx, y: drag.current.cy + dy });
+    const nextX = drag.current.cx + dx;
+    const nextY = drag.current.cy + dy;
+    setCam((c) => ({ ...c, x: nextX, y: nextY }));
   };
 
   const onPointerUp = (e: React.PointerEvent) => {

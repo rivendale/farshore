@@ -44,6 +44,7 @@ test("blur and pause stop a held camera key", async ({ page }) => {
     await expect.poll(position).toBeLessThan(before - 2);
     if (stop === "blur") await page.evaluate(() => window.dispatchEvent(new Event("blur")));
     else await page.keyboard.press("p");
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const after = await position();
     await page.keyboard.down("ArrowRight"); // auto-repeat must not restart movement
     await page.waitForTimeout(120);
