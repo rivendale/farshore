@@ -24,7 +24,7 @@ import { createGame } from "@/game/sim/create";
 import { royalHost, rivalHost } from "@/game/sim/combat";
 import { depart, emptyStop, loadChainCargo } from "@/game/sim/routes";
 import { concludeWar, landHost, makeWar } from "@/game/sim/war";
-import { clearSave, loadSave, writeSave } from "@/game/persist";
+import { clearSave, loadSave, setSavePersistence, writeSave } from "@/game/persist";
 import { uid } from "@/game/sim/rng";
 import { catchUp, tickDay } from "@/game/sim/tick";
 import type {
@@ -93,9 +93,16 @@ type Actions = {
 };
 
 let saveTimer: number | null = null;
+function cancelPendingSave() {
+  if (typeof window !== "undefined" && saveTimer) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
+
 function scheduleSave(state: GameState) {
   if (typeof window === "undefined") return;
-  if (saveTimer) window.clearTimeout(saveTimer);
+  cancelPendingSave();
   saveTimer = window.setTimeout(() => writeSave(state), 400);
 }
 
@@ -144,12 +151,15 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
   },
 
   newGame: (nation) => {
+    cancelPendingSave();
+    setSavePersistence(true);
     const g = createGame(nation);
     writeSave(g);
     set(g);
   },
 
   abandon: () => {
+    cancelPendingSave();
     clearSave();
     set({ ...createGame("england", 1), screen: "title", nationId: null });
   },

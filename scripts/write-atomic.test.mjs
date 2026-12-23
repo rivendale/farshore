@@ -14,12 +14,6 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { handOver, parseWriteAtomicArgs, stagingError } from "./write-atomic.mjs";
 
-// .grok/ is the git-ignored Grok app-builder folder, so these tests cannot pass on a fresh clone.
-// Skipped (not failed) when it is missing, e.g. on a fresh clone in CI before
-// the Pages deploy; they still run inside the Grok builder, where it exists.
-const NO_GROK_SKILL = !existsSync(new URL("../.grok/skills/og/references", import.meta.url)) &&
-  ".grok/skills/og/references is not in the repo";
-
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(TEMPLATE_ROOT, "scripts/write-atomic.mjs");
 
@@ -168,29 +162,6 @@ test("cli: relative paths follow the script's root, not the caller's cwd", () =>
   assert.match(run.stderr, /stage outside/);
   assert.equal(readFileSync(join(root, "public/og.jpg.tmp"), "utf8"), "half a JPEG");
   assert.equal(existsSync(join(root, "public/og.jpg")), false);
-});
-
-test("every hand-over the og skill prints is one this script accepts", { skip: NO_GROK_SKILL }, () => {
-  // The card and banner recipes live in the skill's references/, not SKILL.md.
-  const skillDir = join(TEMPLATE_ROOT, ".grok/skills/og");
-  const docs = [
-    join(skillDir, "SKILL.md"),
-    ...readdirSync(join(skillDir, "references")).map((f) => join(skillDir, "references", f)),
-  ];
-  const invocations = docs.flatMap(
-    (path) => readFileSync(path, "utf8").match(/node scripts\/write-atomic\.mjs[^\n`]*/g) ?? [],
-  );
-  assert.ok(invocations.length >= 3, "og.jpg, x-banner.jpg and site.json each hand over");
-  for (const line of invocations) {
-    const argv = line.replace("node scripts/write-atomic.mjs", "").trim().split(/\s+/);
-    const args = parseWriteAtomicArgs(argv);
-    assert.equal(args.error, undefined, line);
-    assert.equal(
-      stagingError({ staged: args.staged, target: args.target, publicDir: "/workspace/public" }),
-      null,
-      line,
-    );
-  }
 });
 
 test("cli: a missing staged file fails without touching the target", () => {

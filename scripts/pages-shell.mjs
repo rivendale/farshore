@@ -54,6 +54,11 @@ function shell({ js, css }) {
 ${cssLink}  <link rel="stylesheet" href="${BASE}fonts/fonts.css">
 </head>
 <body>
+  <footer class="static-legal-shell" style="position:fixed;inset:auto 0 0;padding:8px 16px;font:12px/1.4 system-ui,sans-serif;color:#8a948e;text-align:center;opacity:0.75">
+    <a href="https://icf.games/privacy" style="color:inherit">Privacy</a>
+    · <a href="https://icf.games/tos" style="color:inherit">Terms</a>
+    · <a href="mailto:nick@icf.games" style="color:inherit">Contact</a>
+  </footer>
   <script type="module" src="${BASE}assets/${js}"></script>
 </body>
 </html>
