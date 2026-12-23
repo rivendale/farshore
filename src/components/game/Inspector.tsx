@@ -7,9 +7,12 @@ import {
   joblessOn,
   professionName,
   residentsOn,
+  workerMult,
+  specialistTradeMult,
   workersOn,
   yieldMult,
 } from "@/game/data/people";
+import { outputBonus } from "@/game/sim/edicts";
 import { adjacentChop } from "@/game/sim/world";
 import { enemyPower, hasStockade, houseFaction, isLandingTile, playerPower, warLabel } from "@/game/sim/war";
 import { useGame } from "@/game/store";
@@ -183,6 +186,8 @@ function TileDetail() {
   const crew = workersOn(state, b.id);
   const residents = residentsOn(state, b.id);
   const want = JOB_PROFESSION[b.type];
+  const product = Object.keys(def.produces)[0] as GoodId | undefined;
+  const policy = outputBonus(state, b.type);
   const pool = joblessOn(state, island.id);
   const housed = state.colonists.filter((c) => c.islandId === island.id && c.homeId).length;
   const diag = buildingDiagnostic(state, island, b);
@@ -232,8 +237,19 @@ function TileDetail() {
         </div>
       ) : null}
       <p className="mt-2 text-sm leading-relaxed text-muted">{def.blurb}</p>
-      {want ? (
-        <p className="mt-1 text-xs text-faint">Wants a {professionName(want)} for the fat yield.</p>
+      {want && product ? (
+        <div className="mt-2 rounded-[var(--radius-sm)] bg-bg-elevated p-2 text-xs leading-relaxed">
+          <p className="text-accent">
+            Crew ×{workerMult(state, b.id, b.type).toFixed(2)}
+            {policy !== 1 && ` · Policy ×${policy}`} · {goodName(product)} exports ×{specialistTradeMult(state, product).toFixed(2)}
+          </p>
+          <p className="text-muted">
+            A {professionName(want)} works at ×1.5 and earns +15% on all {goodName(product)} sales
+            in Europe while assigned. One premium per good across the colony.
+          </p>
+        </div>
+      ) : want ? (
+        <p className="mt-1 text-xs text-faint">Preferred worker · {professionName(want)}</p>
       ) : null}
       {chainOfBuilding(b.type) && island.owned ? (
         <p className="mt-1 text-xs text-faint">
@@ -244,7 +260,7 @@ function TileDetail() {
       ) : null}
       {Object.entries(def.produces).some(([, v]) => v) ? (
         <p className="mt-2 text-sm">
-          Makes{" "}
+          Base output{" "}
           {Object.entries(def.produces)
             .filter(([, v]) => v)
             .map(([k, v]) => `${v} ${goodName(k as GoodId)}`)
@@ -288,6 +304,7 @@ function TileDetail() {
                     <span className="text-muted">
                       {" "}
                       · {professionName(c.profession)}
+                      {product && ` ×${yieldMult(c.profession, b.type)}`}
                       {yieldMult(c.profession, b.type) >= 1.5 ? " · master" : ""}
                       {c.profession === "laborer" && c.trainDays > 0
                         ? ` · learning ${c.trainDays}/12`

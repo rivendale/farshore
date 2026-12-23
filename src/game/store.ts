@@ -22,7 +22,8 @@ import {
 } from "@/game/data/people";
 import { createGame } from "@/game/sim/create";
 import { royalHost, rivalHost } from "@/game/sim/combat";
-import { depart, emptyStop, loadChainCargo } from "@/game/sim/routes";
+import type { Edict } from "@/game/sim/edicts";
+import { exportGold, depart, emptyStop, loadChainCargo } from "@/game/sim/routes";
 import { concludeWar, landHost, makeWar } from "@/game/sim/war";
 import { clearSave, loadSave, setSavePersistence, writeSave } from "@/game/persist";
 import { uid } from "@/game/sim/rng";
@@ -41,6 +42,7 @@ import type {
 } from "@/game/types";
 
 type Actions = {
+  toggleEdict: (id: Edict) => void;
   hydrate: () => void;
   newGame: (nation: NationId) => void;
   abandon: () => void;
@@ -142,6 +144,15 @@ const empty: GameState = {
 
 export const useGame = create<GameState & Actions>()((set, get) => ({
   ...empty,
+
+  toggleEdict: (id) => {
+    const state = get();
+    const edicts = state.edicts.includes(id)
+      ? state.edicts.filter((active) => active !== id)
+      : [...state.edicts, id];
+    set({ edicts });
+    scheduleSave(get());
+  },
 
   hydrate: () => {
     const saved = typeof window !== "undefined" ? loadSave() : null;
@@ -516,11 +527,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const have = ship.cargo[good] ?? 0;
     const n = Math.min(amount, have);
     if (n <= 0) return;
-    const nation = state.nationId ? NATIONS[state.nationId] : NATIONS.england;
-    const trade = nation.tradeMult * (state.fathers.includes("franklin") ? 1.12 : 1);
     const tax = state.independent ? 0 : state.taxRate / 100;
-    const gross = n * state.prices[good] * trade;
-    const gold = Math.round(gross * (1 - tax));
+    const gold = exportGold(state, good, n);
     const prices = { ...state.prices };
     prices[good] = Math.max(1, Math.round((prices[good] - n * 0.15) * 10) / 10);
     const next = {

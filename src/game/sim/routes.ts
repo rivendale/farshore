@@ -1,3 +1,4 @@
+import { specialistTradeMult } from "@/game/data/people";
 import { NATIONS, goodName, totalStock } from "@/game/data/catalog";
 import { loadGoodsFor } from "@/game/data/chains";
 import { uid } from "@/game/sim/rng";
@@ -71,18 +72,22 @@ function moveCargo(from: Stock, to: Stock, good: GoodId, want: number, cap: numb
   return n;
 }
 
+export function exportGold(state: GameState, good: GoodId, units: number) {
+  const nation = NATIONS[state.nationId ?? "england"];
+  const trade = nation.tradeMult * (state.fathers.includes("franklin") ? 1.12 : 1);
+  const gross = units * state.prices[good] * trade * specialistTradeMult(state, good);
+  return Math.round(gross * (state.independent ? 1 : Math.max(0, 1 - state.taxRate / 100)));
+}
+
 export function applyStop(state: GameState, ship: Ship, stop: RouteStop) {
   if (stop.at === "europe") {
     if (stop.sell) {
-      const nation = state.nationId ? NATIONS[state.nationId] : NATIONS.england;
-      const trade = nation.tradeMult * (state.fathers.includes("franklin") ? 1.12 : 1);
       const tax = state.independent ? 0 : state.taxRate / 100;
       let gold = 0;
       for (const [k, v] of Object.entries(ship.cargo)) {
         if (!v) continue;
         const good = k as GoodId;
-        const gross = v * state.prices[good] * trade;
-        gold += Math.round(gross * (1 - tax));
+        gold += exportGold(state, good, v);
         state.prices[good] = Math.max(1, Math.round((state.prices[good] - v * 0.15) * 10) / 10);
         if (tax > 0.08) state.liberty += v * 0.05;
       }

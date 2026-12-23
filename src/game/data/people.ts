@@ -5,6 +5,7 @@ import type {
   BuildingId,
   Colonist,
   GameState,
+  GoodId,
   Island,
   IslandId,
   ProfessionId,
@@ -319,4 +320,18 @@ export function migratePeople(state: GameState): GameState {
   next.version = 2;
   if (!next.selectedShipId && next.ships[0]) next.selectedShipId = next.ships[0].id;
   return next;
+}
+
+// A master establishes a colony-wide reputation for the goods of their workshop.
+export function specialistTradeMult(state: GameState, good: GoodId) {
+  const qualified = state.islands.some(
+    (island) =>
+      island.owned &&
+      island.buildings.some(
+        (b) =>
+          BUILDING_BY_ID[b.type].produces[good] &&
+          workersOn(state, b.id).some((c) => c.profession === JOB_PROFESSION[b.type]),
+      ),
+  );
+  return qualified ? 1.15 : 1;
 }

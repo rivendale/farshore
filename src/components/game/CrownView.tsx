@@ -1,3 +1,5 @@
+import { EDICTS, happiness, type Edict } from "@/game/sim/edicts";
+import { prestige } from "@/game/sim/expeditions";
 import { Button } from "@/components/ui/button";
 import { FATHERS, libertyPercent, totalPop } from "@/game/data/catalog";
 import { factionPops, warLabel } from "@/game/sim/war";
@@ -119,6 +121,36 @@ export function CrownView() {
           Refuse the next tax
         </Button>
       </div>
+
+      <section className="mt-6 rounded-[var(--radius-lg)] border border-border bg-surface p-4">
+        <h3 className="font-display text-xl">Charter policies</h3>
+        <p className="mt-2 text-sm text-accent">
+          Happiness {happiness(state)} · Prestige {prestige(state)}
+          {!state.independent && ` · Crown favor ${state.favor}`}
+        </p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Each point of happiness above or below 50 changes growth by 1%.
+          {!state.independent && " At 70+ favor, tariff hikes shrink by one point. At 30 or less, they grow by one."}
+        </p>
+        {(Object.keys(EDICTS) as Edict[]).map((id) => {
+          const rule = EDICTS[id];
+          const active = state.edicts.includes(id);
+          const effects = [
+            rule.benefit,
+            rule.gold && `${rule.gold > 0 ? "+" : ""}${rule.gold}g/day`,
+            rule.happiness && `${rule.happiness > 0 ? "+" : ""}${rule.happiness} happiness`,
+            !state.independent && rule.favor && `${rule.favor > 0 ? "+" : ""}${rule.favor} favor/day`,
+          ].filter(Boolean);
+          return (
+            <button key={id} type="button" aria-pressed={active} onClick={() => state.toggleEdict(id)}
+              className="mt-3 block w-full rounded-[var(--radius-md)] border border-border p-3 text-left aria-pressed:border-primary aria-pressed:bg-primary/10">
+              <span className="float-right text-xs text-accent">{active ? "On" : "Off"}</span>
+              <span className="text-sm font-medium">{rule.name}</span>
+              <span className="mt-1 block text-xs text-muted">{effects.join(" · ")}</span>
+            </button>
+          );
+        })}
+      </section>
 
       <h3 className="mt-8 font-display text-xl">Founders</h3>
       <ul className="mt-3 flex flex-col gap-2">
