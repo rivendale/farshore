@@ -13,7 +13,7 @@ function migrate(raw: GameState): GameState {
   s = migrateWorld(s);
   s = migrateOrders(s);
   s.edicts = Array.isArray(s.edicts)
-    ? s.edicts.filter((id): id is Edict => typeof id === "string" && id in EDICTS)
+    ? [...new Set(s.edicts.filter((id): id is Edict => typeof id === "string" && Object.hasOwn(EDICTS, id)))]
     : [];
   s.favor = typeof s.favor === "number" && Number.isFinite(s.favor) ? Math.max(0, Math.min(100, s.favor)) : 50;
   s.discoveries = s.discoveries && typeof s.discoveries === "object" && !Array.isArray(s.discoveries) ? s.discoveries : {};
