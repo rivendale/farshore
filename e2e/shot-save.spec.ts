@@ -106,3 +106,34 @@ test("abandoning the colony in shot mode does not delete the save", async ({ pag
   const stored = await readSave(page);
   expect(stored, "shot mode must not delete the player's save").toBe(PLAYER_SAVE);
 });
+
+test("starting a new game after abandon in shot mode persists in the same tab", async ({ page }) => {
+  await page.goto("/?shot=world&seed=1", { waitUntil: "domcontentloaded" });
+  await expect(page.getByAltText("Nautical chart of the archipelago")).toBeVisible();
+
+  await page.getByRole("button", { name: "King" }).click();
+  await expect(page.getByRole("heading", { name: "Your independence" })).toBeVisible();
+  await page.getByRole("button", { name: "Abandon your colony" }).click();
+  await expect(page.getByRole("heading", { name: "Farshore" })).toBeVisible();
+
+  await page.getByRole("button", { name: "New Game" }).click();
+  await expect(page.getByRole("heading", { name: "You sail under this flag." })).toBeVisible();
+  await page.getByRole("button", { name: /Spain/ }).click();
+  await expect(page.locator("header")).toContainText("Day 1");
+
+  const storedAfterStart = await readSave(page);
+  expect(storedAfterStart, "New Game after Abandon must save immediately").toBeTruthy();
+  const parsedStart = JSON.parse(storedAfterStart ?? "");
+  expect(parsedStart.nationId).toBe("spain");
+  expect(parsedStart.screen).toBe("play");
+
+  // Also verify tab hide persists subsequent progress in the same tab.
+  await page.getByRole("button", { name: "Faster", exact: true }).click();
+  await expect.poll(() => dayNumber(page), { timeout: 10_000 }).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await hideTab(page);
+
+  const storedAfterHide = await readSave(page);
+  const parsedHide = JSON.parse(storedAfterHide ?? "");
+  expect(parsedHide.day, "tab hide after New Game must persist later days").toBeGreaterThan(1);
+});

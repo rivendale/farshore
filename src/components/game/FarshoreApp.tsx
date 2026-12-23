@@ -9,7 +9,7 @@ import { Tutorial } from "@/components/game/Tutorial";
 import { VictoryScreen } from "@/components/game/VictoryScreen";
 import { WorldMap } from "@/components/game/WorldMap";
 import { DAY_SECONDS } from "@/game/data/catalog";
-import { setSavePersistence, writeSave } from "@/game/persist";
+import { isSavePersistenceEnabled, setSavePersistence, writeSave } from "@/game/persist";
 import { createGame } from "@/game/sim/create";
 import { wireSound } from "@/game/sound";
 import { useGame } from "@/game/store";
@@ -83,8 +83,8 @@ export function FarshoreApp() {
   }, [tick]);
 
   useEffect(() => {
-    if (visualShot()) return;
     const onHide = () => {
+      if (!isSavePersistenceEnabled()) return;
       if (document.visibilityState === "hidden") writeSave(useGame.getState());
       else catchUp();
     };

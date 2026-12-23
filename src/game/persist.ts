@@ -26,6 +26,10 @@ export function setSavePersistence(enabled: boolean) {
   savePersistence = enabled;
 }
 
+export function isSavePersistenceEnabled(): boolean {
+  return savePersistence;
+}
+
 export function loadSave(): GameState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);

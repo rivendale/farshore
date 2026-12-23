@@ -118,6 +118,13 @@ export function TitleScreen() {
           >
             Terms
           </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="mailto:nick@icf.games"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 underline underline-offset-2 hover:text-fg focus-visible:text-fg"
+          >
+            Contact
+          </a>
         </p>
       </div>
     </div>
