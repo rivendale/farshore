@@ -355,9 +355,13 @@ export function IslandView() {
 
   useEffect(() => {
     const held = new Set<string>();
+    const suppressed = new Set<string>();
     let frame = 0;
     let last = 0;
+    let gen = 0;
     const reset = () => {
+      gen++;
+      for (const k of held) suppressed.add(k);
       held.clear();
       cancelAnimationFrame(frame);
       frame = 0;
@@ -370,11 +374,12 @@ export function IslandView() {
         held.clear();
         return;
       }
+      const myGen = gen;
       const { x, y } = panStep(held, now - last);
       last = now;
       if (x || y) {
         userMovedRef.current = true;
-        setCam((c) => ({ ...c, x: c.x + x, y: c.y + y }));
+        setCam((c) => (gen !== myGen ? c : { ...c, x: c.x + x, y: c.y + y }));
       }
       frame = requestAnimationFrame(pan);
     };
@@ -398,7 +403,7 @@ export function IslandView() {
       }
       if (!panKeys.has(key)) return;
       event.preventDefault();
-      if (event.repeat || drag.current.pointer !== null || drag.current.pinching) return;
+      if (event.repeat || suppressed.has(key) || drag.current.pointer !== null || drag.current.pinching) return;
       held.add(key);
       if (!frame) {
         last = performance.now();
@@ -406,7 +411,9 @@ export function IslandView() {
       }
     };
     const up = (event: KeyboardEvent) => {
-      held.delete(event.key.toLowerCase());
+      const k = event.key.toLowerCase();
+      held.delete(k);
+      suppressed.delete(k);
     };
     const unsubscribe = useGame.subscribe((next, prev) => {
       if ((!next.speed && prev.speed) || next.sheet !== prev.sheet) reset();
