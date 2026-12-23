@@ -1,6 +1,7 @@
 import { ART, BUILDING_BY_ID, PERSON_ART, SMOKE_BUILDINGS, TILE_ART } from "@/game/data/catalog";
 import { effectiveProdStatus } from "@/game/data/chains";
 import { GoodIcon } from "@/components/game/GoodIcon";
+import { panKeys, panStep } from "@/game/navigation";
 import { useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
 import type { BuildingId, GoodId, ProdStatus, ProfessionId } from "@/game/types";
@@ -264,7 +265,7 @@ export function IslandView() {
   const [cam, setCam] = useState({ x: 0, y: 0, z: 1 });
   const world = worldSize(island.width, island.height);
   const drag = useRef({
-    active: false,
+    pointer: null as number | null,
     moved: false,
     x: 0,
     y: 0,
@@ -352,10 +353,82 @@ export function IslandView() {
     if (!userMovedRef.current) fit();
   }, [fit, hudHeight]);
 
+  useEffect(() => {
+    const held = new Set<string>();
+    let frame = 0;
+    let last = 0;
+    const reset = () => {
+      held.clear();
+      cancelAnimationFrame(frame);
+      frame = 0;
+      drag.current.pointer = null;
+      drag.current.pinching = false;
+    };
+    const pan = (now: number) => {
+      frame = 0;
+      if (!held.size || drag.current.pointer !== null || drag.current.pinching) {
+        held.clear();
+        return;
+      }
+      const { x, y } = panStep(held, now - last);
+      last = now;
+      if (x || y) {
+        userMovedRef.current = true;
+        setCam((c) => ({ ...c, x: c.x + x, y: c.y + y }));
+      }
+      frame = requestAnimationFrame(pan);
+    };
+    const down = (event: KeyboardEvent) => {
+      if (event.altKey || event.metaKey || event.ctrlKey || event.defaultPrevented ||
+          (event.target instanceof HTMLElement &&
+           event.target.closest("input, textarea, select, [contenteditable], [role=dialog]"))) return;
+      const state = useGame.getState();
+      if (state.sheet !== "none") return;
+      const key = event.key.toLowerCase();
+      if (key === "home") {
+        event.preventDefault();
+        reset();
+        userMovedRef.current = false;
+        fit();
+        return;
+      }
+      if (key === "p") {
+        if (!event.repeat) state.setSpeed(state.speed ? 0 : 1);
+        return;
+      }
+      if (!panKeys.has(key)) return;
+      event.preventDefault();
+      if (event.repeat || drag.current.pointer !== null || drag.current.pinching) return;
+      held.add(key);
+      if (!frame) {
+        last = performance.now();
+        frame = requestAnimationFrame(pan);
+      }
+    };
+    const up = (event: KeyboardEvent) => {
+      held.delete(event.key.toLowerCase());
+    };
+    const unsubscribe = useGame.subscribe((next, prev) => {
+      if ((!next.speed && prev.speed) || next.sheet !== prev.sheet) reset();
+    });
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", reset);
+    document.addEventListener("visibilitychange", reset);
+    return () => {
+      reset();
+      unsubscribe();
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", reset);
+      document.removeEventListener("visibilitychange", reset);
+    };
+  }, [fit, island.id]);
+
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    drag.current.active = true;
+    if (!e.isPrimary || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current.pointer = e.pointerId;
     drag.current.moved = false;
     drag.current.x = e.clientX;
     drag.current.y = e.clientY;
@@ -364,19 +437,22 @@ export function IslandView() {
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!drag.current.active || drag.current.pinching) return;
+    if (drag.current.pointer !== e.pointerId || drag.current.pinching) return;
     const dx = e.clientX - drag.current.x;
     const dy = e.clientY - drag.current.y;
-    if (Math.hypot(dx, dy) > 8) {
+    if (!drag.current.moved && Math.hypot(dx, dy) <= 8) return;
+    if (!drag.current.moved) {
       drag.current.moved = true;
       userMovedRef.current = true;
     }
-    setCam((c) => ({ ...c, x: drag.current.cx + dx, y: drag.current.cy + dy }));
+    const nextX = drag.current.cx + dx;
+    const nextY = drag.current.cy + dy;
+    setCam((c) => ({ ...c, x: nextX, y: nextY }));
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
-    if (!drag.current.active) return;
-    drag.current.active = false;
+    if (drag.current.pointer !== e.pointerId) return;
+    drag.current.pointer = null;
     if (drag.current.moved) return;
     const el = wrapRef.current;
     if (!el) return;
@@ -467,7 +543,7 @@ export function IslandView() {
   const onTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
       drag.current.pinching = true;
-      drag.current.active = false;
+      drag.current.pointer = null;
       const [a, b] = [e.touches[0], e.touches[1]];
       drag.current.dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
       drag.current.z = cam.z;
@@ -479,7 +555,14 @@ export function IslandView() {
     const [a, b] = [e.touches[0], e.touches[1]];
     const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     const nextZ = Math.min(1.8, Math.max(MIN_TILE_PX / TW * 0.8, drag.current.z * (dist / Math.max(1, drag.current.dist))));
-    setCam((c) => ({ ...c, z: nextZ }));
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = (a.clientX + b.clientX) / 2 - rect.left;
+    const my = (a.clientY + b.clientY) / 2 - rect.top;
+    setCam((c) => ({
+      x: mx - (mx - c.x) * nextZ / c.z,
+      y: my - (my - c.y) * nextZ / c.z,
+      z: nextZ,
+    }));
   };
   const onTouchEnd = (e: React.TouchEvent) => {
     if (e.touches.length < 2) drag.current.pinching = false;
@@ -494,10 +577,17 @@ export function IslandView() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={(e) => {
+        if (drag.current.pointer === e.pointerId) drag.current.pointer = null;
+      }}
+      onLostPointerCapture={(e) => {
+        if (drag.current.pointer === e.pointerId) drag.current.pointer = null;
+      }}
       onWheel={onWheel}
       onTouchStart={onTouchStart}
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
     >
       {live ? <div className="water-gleam" /> : null}
       <div

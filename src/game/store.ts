@@ -146,7 +146,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
   hydrate: () => {
     const saved = typeof window !== "undefined" ? loadSave() : null;
     if (saved && saved.nationId) {
-      set({ ...saved, screen: saved.ending !== "none" ? "victory" : saved.screen });
+      set({ ...saved, screen: saved.ending !== "none" ? "victory" : "title" });
     }
   },
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BASE_STORAGE_CAP, totalStock } from "@/game/data/catalog";
 import { islandBlocker } from "@/game/data/chains";
+import { panStep, voyageIndicator } from "@/game/navigation";
 import { createGame } from "@/game/sim/create";
 import {
   FOOD_EXPORT_RESERVE,
@@ -322,5 +323,40 @@ describe("Farshore simulation diagnostics & voyages", () => {
     };
     assert.equal(voyageOrigin(legacyOut), "haven");
     assert.equal(voyageProgress(legacyOut), 0.5);
+  });
+});
+
+describe("island navigation", () => {
+  it("combines equivalent keys and cancels opposite directions", () => {
+    assert.deepEqual(panStep(new Set(["a", "arrowleft"]), 25), { x: 9, y: 0 });
+    assert.deepEqual(panStep(new Set(["w", "arrowdown"]), 25), { x: 0, y: 0 });
+    assert.deepEqual(panStep(new Set(), 25), { x: 0, y: 0 });
+  });
+
+  it("keeps diagonal speed constant and caps time after a stall", () => {
+    const { x, y } = panStep(new Set(["arrowup", "d"]), 500);
+    assert.ok(x < 0 && y > 0);
+    assert.ok(Math.abs(Math.hypot(x, y) - 18) < 1e-9);
+    assert.deepEqual(panStep(new Set(["w"]), -1), { x: 0, y: 0 });
+  });
+
+  it("reports the selected voyage and hides the indicator while docked", () => {
+    const game = createGame("england", 1);
+    assert.equal(voyageIndicator(game), null);
+    const ship = { ...game.ships[0], id: "second" };
+    game.ships.push(ship);
+    depart(ship, "europe");
+    assert.equal(voyageIndicator(game), null);
+    game.selectedShipId = ship.id;
+    assert.deepEqual(voyageIndicator(game), { port: "Europe", days: 8 });
+  });
+
+  it("keeps an exploration target unnamed until discovery", () => {
+    const game = createGame("england", 1);
+    const target = game.islands.find((i) => !i.discovered)!;
+    depart(game.ships[0], target.id, "explore", target.id);
+    assert.deepEqual(voyageIndicator(game), { port: "Uncharted", days: 5 });
+    target.discovered = true;
+    assert.deepEqual(voyageIndicator(game), { port: target.name, days: 5 });
   });
 });

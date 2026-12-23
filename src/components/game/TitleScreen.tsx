@@ -57,7 +57,9 @@ export function TitleScreen() {
                     <span className="min-w-0 flex-1">
                       <span className="block font-display text-xl leading-tight">{n.name}</span>
                       <span className="mt-1 block text-sm italic text-accent">{n.motto}</span>
-                      <span className="mt-2 block text-sm leading-relaxed text-muted">{n.blurb}</span>
+                      <span className="mt-2 block text-sm leading-relaxed text-muted">
+                        {n.blurb}
+                      </span>
                     </span>
                   </div>
                 </button>
@@ -73,34 +75,44 @@ export function TitleScreen() {
   }
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-bg text-fg">
-      <img
-        src={asset("/game/scenes/title.jpg")}
-        alt="A colonial harbor at first light"
-        className="absolute inset-0 h-full w-full object-cover"
-      />
-      <div className="absolute inset-0 bg-gradient-to-b from-bg/20 via-bg/35 to-bg" />
-      <div className="relative z-10 mt-auto flex w-full flex-col px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-10">
-        <p className="font-display text-sm tracking-[0.28em] text-primary uppercase">
-          Your New World
-        </p>
-        <h1 className="mt-2 font-display text-[clamp(2.5rem,12vw,3.4rem)] font-medium leading-[0.95] tracking-[-0.03em]">
+    <div className="harbor relative isolate flex min-h-dvh flex-col overflow-hidden text-[#fff4db]">
+      <div className="harbor-scene absolute -z-20" aria-hidden="true">
+        <img src={asset("/game/scenes/title.jpg")} alt="" className="absolute inset-0 size-full" />
+        <div className="harbor-light">
+          <div className="water-gleam" />
+        </div>
+      </div>
+      <div className="harbor-menu flex flex-1 flex-col items-center text-center">
+        <div className="flex items-center gap-3 text-[#f6d39a]" aria-hidden="true">
+          <span className="h-px w-16 bg-current opacity-60" />
+          <Compass size={32} strokeWidth={1.3} />
+          <span className="h-px w-16 bg-current opacity-60" />
+        </div>
+        <h1 className="font-display text-[clamp(3rem,16vw,6.2rem)] leading-tight tracking-tight">
           Farshore
         </h1>
-        <p className="mt-4 max-w-sm text-base leading-relaxed text-fg/90">
-          You found the colony. You build the chains. You win your independence — or you don’t.
-        </p>
-        <div className="mt-8 flex flex-col gap-3">
-          <Button size="lg" onClick={() => setScreen("nation")}>
-            New Game
-          </Button>
-          {hasSave ? (
-            <Button variant="ghost" size="lg" onClick={() => setScreen("play")}>
-              Continue
+        <p className="text-xs font-medium uppercase tracking-[0.26em]">Sail · Settle · Trade</p>
+        <div className="mt-auto flex w-full max-w-72 flex-col gap-3 pt-8 landscape:mt-2">
+          {hasSave && (
+            <Button
+              className="min-h-13 border border-[#ffe6b5] bg-[#f2ce91] text-[#192820] hover:brightness-110"
+              onClick={() => setScreen("play")}
+            >
+              <Anchor size={19} /> Continue
             </Button>
-          ) : null}
+          )}
+          <Button
+            className={
+              hasSave
+                ? "min-h-13 border border-[#ffe6b5]/70 bg-[#10272a]/80 text-[#fff4db] hover:bg-[#10272a]"
+                : "min-h-13 border border-[#ffe6b5] bg-[#f2ce91] text-[#192820] hover:brightness-110"
+            }
+            onClick={() => setScreen("nation")}
+          >
+            <Sailboat size={20} /> New Game
+          </Button>
         </div>
-        <p className="pointer-events-auto mt-3 flex items-center gap-1 text-xs leading-snug text-muted">
+        <p className="mt-2 flex items-center gap-1 text-xs leading-snug">
           <a
             href="https://icf.games/privacy"
             target="_blank"

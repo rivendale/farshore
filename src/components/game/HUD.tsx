@@ -2,6 +2,7 @@ import { GoodIcon } from "@/components/game/GoodIcon";
 import { GOODS, libertyPercent, totalPop, totalStock } from "@/game/data/catalog";
 import { islandBlocker, type Blocker } from "@/game/data/chains";
 import { idleHands } from "@/game/data/people";
+import { voyageIndicator } from "@/game/navigation";
 import { sfx } from "@/game/sfx";
 import { useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
@@ -10,6 +11,7 @@ import {
   AlertTriangle,
   Anchor,
   ChevronRight,
+  Compass,
   Crown,
   Map,
   Mountain,
@@ -60,6 +62,7 @@ export function HUD() {
   const selectShip = useGame((s) => s.selectShip);
   const island = useGame((s) => s.islands.find((i) => i.id === s.selectedIslandId)!);
   const state = useGame();
+  const route = voyageIndicator(state);
   const pop = totalPop(state);
   const pct = libertyPercent(state);
   const idle = idleHands(state, island.id);
@@ -253,17 +256,30 @@ export function HUD() {
       >
         <div className="mx-auto flex max-w-lg">
           {NAV.map((n) => {
-            const Icon = n.icon;
+            const destination = n.id === "hold" ? route : null;
+            const Icon = destination ? Compass : n.icon;
             const on = view === n.id;
             return (
               <button
                 key={n.id}
+                aria-label={destination ? `Ship bound for ${destination.port} in ${destination.days} days` : undefined}
                 type="button"
                 onClick={() => setView(n.id)}
                 className={`flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${on ? "text-primary" : "text-muted"}`}
               >
-                <Icon className="size-5" strokeWidth={1.7} />
-                {n.label}
+                {destination ? (
+                  <>
+                    <span className="flex items-center gap-1 text-[#f6d39a] tabular">
+                      <Icon className="size-5" strokeWidth={1.7} /> {destination.days}d
+                    </span>
+                    <span className="max-w-full truncate text-fg">{destination.port}</span>
+                  </>
+                ) : (
+                  <>
+                    <Icon className="size-5" strokeWidth={1.7} />
+                    {n.label}
+                  </>
+                )}
               </button>
             );
           })}
