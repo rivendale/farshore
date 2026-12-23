@@ -217,6 +217,9 @@ export type GameState = {
   lastRealAt: number;
   speed: 0 | 1 | 2 | 4;
   gold: number;
+  edicts: import("./sim/edicts").Edict[];
+  favor: number;
+  discoveries: Partial<Record<import("./sim/expeditions").LandmarkPort, number>>;
   taxRate: number;
   liberty: number;
   crosses: number;

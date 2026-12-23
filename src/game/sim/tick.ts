@@ -1,3 +1,5 @@
+import { happiness, outputBonus, tickEdicts } from "@/game/sim/edicts";
+import { discover } from "@/game/sim/expeditions";
 import {
   BASE_PRICES,
   BASE_STORAGE_CAP,
@@ -92,7 +94,7 @@ function tickIsland(state: GameState, island: Island) {
     .map((b) => ({
       b,
       def: BUILDING_BY_ID[b.type],
-      mult: workerMult(state, b.id, b.type),
+      mult: workerMult(state, b.id, b.type) * outputBonus(state, b.type),
     }))
     .filter((x) => x.def.workers === 0 || x.mult > 0)
     .sort((a, b) => a.def.priority - b.def.priority);
@@ -206,7 +208,7 @@ function tickIsland(state: GameState, island: Island) {
   }
 
   const surplusFood = Math.max(0, get(stock, "food") - islandPop(island) * 0.4);
-  state.growth += 1 + surplusFood * 0.15;
+  state.growth += (1 + surplusFood * 0.15) * (0.5 + happiness(state) / 100);
 
   for (const { b, def } of island.buildings.map((b) => ({ b, def: BUILDING_BY_ID[b.type] }))) {
     if (b.idle && def.workers > 0) continue;
@@ -251,6 +253,8 @@ function tickShips(state: GameState) {
     if (ship.mission === "idle" || ship.eta <= 0) continue;
     ship.eta -= 1;
     if (ship.eta > 0) continue;
+    const arrival = ship.mission === "explore" ? ship.exploreTarget : ship.dest;
+    if (arrival) discover(state, arrival);
     ship.fromPort = undefined;
     ship.voyageDays = undefined;
     ship.waitReason = undefined;
@@ -349,7 +353,8 @@ function tickCrown(state: GameState) {
   if (state.independent) return;
   if (state.day >= state.nextTaxDay) {
     const bump = state.taxRate >= 12 ? 2 : 3;
-    state.taxRate += bump;
+    const adjustment = state.favor <= 30 ? 1 : state.favor >= 70 ? -1 : 0;
+    state.taxRate = Math.min(100, state.taxRate + bump + adjustment);
     state.nextTaxDay = state.day + 26 + (state.taxRate % 7);
     state.liberty += 6;
     pushLog(
@@ -432,6 +437,7 @@ export function tickDay(state: GameState): GameState {
   const next = cloneState(state);
   next.day += 1;
   next.lastRealAt = Date.now();
+  tickEdicts(next);
   refreshPeople(next);
   for (const isle of next.islands) tickIsland(next, isle);
   tickShips(next);

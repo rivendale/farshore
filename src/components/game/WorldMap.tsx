@@ -1,3 +1,4 @@
+import { LANDMARKS, prestige } from "@/game/sim/expeditions";
 import { Button } from "@/components/ui/button";
 import { ART, ISLAND_ART } from "@/game/data/catalog";
 import { uid } from "@/game/sim/rng";
@@ -84,6 +85,8 @@ function shipCurvePosition(ship: Ship, w: number, h: number) {
 }
 
 export function WorldMap() {
+  const discoveries = useGame((s) => s.discoveries);
+  const score = useGame(prestige);
   const islands = useGame((s) => s.islands);
   const selectedIslandId = useGame((s) => s.selectedIslandId);
   const ships = useGame((s) => s.ships);
@@ -694,6 +697,19 @@ export function WorldMap() {
                 ) : null}
               </div>
             </div>
+            <details className="mt-2 rounded-[var(--radius-md)] border border-border px-3">
+              <summary className="cursor-pointer py-3 text-sm text-accent">
+                Chart rumors · {Object.keys(discoveries).length}/4 · {score} prestige
+              </summary>
+              <p className="pb-2 text-xs text-muted">Reach each port by ship to chart its landmark once.</p>
+              {LANDMARKS.map((l) => (
+                <div key={l.port} className="border-t border-border py-2 text-xs">
+                  <strong className={discoveries[l.port] ? "text-good" : "text-fg"}>{l.name}</strong>
+                  <span> · {l.gold}g · {l.prestige} prestige</span>
+                  <p className="mt-1 text-muted">{discoveries[l.port] ? `Charted on day ${discoveries[l.port]}` : l.clue}</p>
+                </div>
+              ))}
+            </details>
           </div>
         ) : null}
       </section>
