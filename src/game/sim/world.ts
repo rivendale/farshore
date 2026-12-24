@@ -1,6 +1,8 @@
 import { BASE_PRICES, NATIONS, addStock, payStock } from "@/game/data/catalog";
 import { makeColonist, refreshPeople } from "@/game/data/people";
 import { uid } from "@/game/sim/rng";
+import { layFog, layHearths } from "@/game/sim/hearths";
+import { tickAccords } from "@/game/sim/accords";
 import { fillWar, landHost, makeWar } from "@/game/sim/war";
 import { rivalHost } from "@/game/sim/combat";
 import type {
@@ -77,6 +79,8 @@ function fillNative(n: NativeState, island: Island): NativeState {
   if (next.taught == null) next.taught = false;
   if (next.mapGiven == null) next.mapGiven = false;
   if (next.lastRaidDay == null) next.lastRaidDay = -40;
+  next.accords = Array.isArray(next.accords) ? [...next.accords] : [];
+  if (next.lastBarterDay == null) next.lastBarterDay = 0;
   if (next.vein === undefined) {
     const cand = island.tiles.filter(
       (t) =>
@@ -95,6 +99,7 @@ function placeOn(island: Island, type: BuildingInst["type"], prefer: Island["til
     island.tiles.find((t) => prefer.includes(t.terrain) && !taken.has(`${t.x},${t.y}`)) ??
     island.tiles.find((t) => t.terrain !== "water" && !taken.has(`${t.x},${t.y}`));
   if (!tile) return;
+  delete tile.fog;
   island.buildings.push({
     id: uid("rb"),
     type,
@@ -123,13 +128,16 @@ export function tickNatives(state: GameState) {
         );
       }
     }
-    if (isle.owned && state.day - n.lastGiftDay > 16) n.relation -= 0.25;
+    const pledged = n.accords.includes("grounds");
+    if (isle.owned && !pledged && state.day - n.lastGiftDay > 16) n.relation -= 0.25;
+    if (state.edicts.includes("dealing")) n.relation += 0.3;
     n.relation = Math.max(0, Math.min(100, n.relation));
+    tickAccords(state, isle, n, chops);
 
     if (isle.discovered && n.relation >= 50 && !n.mapGiven && n.vein) {
       n.mapGiven = true;
       isle.tiles = isle.tiles.map((t) =>
-        t.x === n.vein!.x && t.y === n.vein!.y ? { ...t, terrain: "hills" as const } : t,
+        t.x === n.vein!.x && t.y === n.vein!.y ? { ...t, terrain: "hills" as const, fog: undefined } : t,
       );
       pushLog(
         state,
@@ -299,12 +307,23 @@ export function tickRival(state: GameState) {
 export function migrateWorld(state: GameState): GameState {
   const next: GameState = {
     ...state,
-    islands: state.islands.map((i) => ({
-      ...i,
-      native: i.native ? fillNative(i.native, i) : null,
-      buildings: i.buildings.map((b) => ({ ...b })),
-      orders: Array.isArray(i.orders) ? i.orders : [],
-    })),
+    islands: state.islands.map((i, index) => {
+      const isle: Island = {
+        ...i,
+        native: i.native ? fillNative(i.native, i) : null,
+        buildings: i.buildings.map((b) => ({ ...b })),
+        tiles: i.tiles.map((t) => ({ ...t })),
+        sites: Array.isArray(i.sites) ? i.sites : [],
+        orders: Array.isArray(i.orders) ? i.orders : [],
+      };
+      // Saves from before the expeditions: shores already found stay charted, the rest
+      // get their fog, and every island gets the hearths a new game would have.
+      if (!isle.sites.length) {
+        if (!isle.discovered) layFog(isle);
+        layHearths(isle, state.seed + index * 131);
+      }
+      return isle;
+    }),
     rival: state.rival
       ? {
           ...state.rival,

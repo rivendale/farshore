@@ -24,9 +24,12 @@ const ACTIONS = [
   "nativeSettle",
   "commitMilitia",
   "raidRival",
+  "sendParty",
+  "signAccord",
+  "settleSite",
 ];
 // Voyages and big moments: a two-note chime.
-const VOYAGES = ["sailEurope", "sailHome", "explore", "transferTo", "declare", "engage", "newGame"];
+const VOYAGES = ["sailEurope", "sailHome", "explore", "transferTo", "declare", "engage", "newGame", "fillRequest"];
 
 let wired = false;
 
@@ -54,6 +57,7 @@ export function wireSound() {
       sfx.win();
       return;
     }
+    if (s.supply.phase === "docked" && prev.supply.phase === "inbound") sfx.success();
     const r = s.war?.result;
     if (r && r !== prev.war?.result) {
       if (r === "lost") sfx.fail();

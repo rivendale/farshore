@@ -1,6 +1,7 @@
 import { specialistTradeMult } from "@/game/data/people";
 import { NATIONS, goodName, totalStock } from "@/game/data/catalog";
 import { loadGoodsFor } from "@/game/data/chains";
+import { partyOfShip } from "@/game/sim/parties";
 import { uid } from "@/game/sim/rng";
 import type { ChainId, GameState, GoodId, IslandId, RouteStop, Ship, Stock } from "@/game/types";
 
@@ -18,6 +19,9 @@ export function etaFor(from: Ship["location"], to: IslandId | "europe") {
   if (from === "europe" || to === "europe") return 8;
   return 4;
 }
+
+/** What Europe pays over the usual for a good the packet says is scarce. */
+export const DEMAND_PRICE = 1.35;
 
 export const FOOD_EXPORT_RESERVE = 12;
 
@@ -186,6 +190,10 @@ function tickShipOrder(state: GameState, ship: Ship) {
 
 export function tickRoutes(state: GameState) {
   for (const ship of state.ships) {
+    if (partyOfShip(state, ship.id)) {
+      ship.waitReason = undefined;
+      continue;
+    }
     if (ship.held) {
       if (ship.mission === "idle") ship.waitReason = "Held in port";
       continue;
@@ -215,7 +223,7 @@ export function tickRoutes(state: GameState) {
 export function recoverPrices(state: GameState, base: Record<GoodId, number>) {
   for (const k of Object.keys(base) as GoodId[]) {
     const cur = state.prices[k];
-    const target = base[k];
+    const target = base[k] * (state.supply.demand === k ? DEMAND_PRICE : 1);
     const next = cur + (target - cur) * 0.08;
     state.prices[k] = Math.max(1, Math.round(next * 10) / 10);
   }

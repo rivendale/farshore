@@ -1,5 +1,7 @@
-import { EDICTS, happiness, type Edict } from "@/game/sim/edicts";
-import { prestige } from "@/game/sim/expeditions";
+import { PacketCard } from "@/components/game/PacketCard";
+import { ACCORDS } from "@/game/sim/accords";
+import { EDICTS, happiness, moraleCauses, moraleOutput, type Edict } from "@/game/sim/edicts";
+import { RANKS, charterRank, prestige } from "@/game/sim/expeditions";
 import { Button } from "@/components/ui/button";
 import { FATHERS, libertyPercent, totalPop } from "@/game/data/catalog";
 import { factionPops, warLabel } from "@/game/sim/war";
@@ -16,12 +18,19 @@ export function CrownView() {
   const landingIsle = war ? state.islands.find((i) => i.id === war.islandId) : null;
   const warTitle = war ? warLabel(war.kind, war.landed) : "";
   const hudHeight = useUiLayout((s) => s.hudHeight);
+  const mood = happiness(state);
+  const pace = moraleOutput(state);
+  const score = prestige(state);
+  const rank = charterRank(state);
+  const nextRank = RANKS[rank + 1];
+  const neighbors = state.islands.filter((i) => i.discovered && i.native);
 
   return (
     <div
-      className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-36"
+      className="absolute inset-0 overflow-y-auto bg-bg px-4 pb-36"
       style={{ paddingTop: Math.max(96, hudHeight + 12) }}
     >
+      <div className="mx-auto flex max-w-2xl flex-col">
       <p className="font-display text-sm tracking-[0.18em] text-accent uppercase">The King</p>
       <h2 className="mt-1 font-display text-3xl">
         {state.independent ? "Your republic" : "Your independence"}
@@ -123,13 +132,75 @@ export function CrownView() {
       </div>
 
       <section className="mt-6 rounded-[var(--radius-lg)] border border-border bg-surface p-4">
+        <h3 className="font-display text-xl">{RANKS[rank].name}</h3>
+        <p className="mt-1 text-sm text-muted">
+          Prestige {score}
+          {nextRank ? ` · ${nextRank.name} at ${nextRank.at}` : " · the highest charter there is"}
+        </p>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-surface-2">
+          <div
+            className="h-full rounded-full bg-warn"
+            style={{ width: `${nextRank ? ((score - RANKS[rank].at) / (nextRank.at - RANKS[rank].at)) * 100 : 100}%` }}
+          />
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          Chart landmarks, honor hearths, and fill the supply ship's orders. Each rank adds a
+          quarter to her hold, brings her three days sooner, and adds one to every barter.
+        </p>
+      </section>
+
+      <PacketCard className="mt-4" />
+
+      {neighbors.length ? (
+        <section className="mt-4 rounded-[var(--radius-lg)] border border-border bg-surface p-4">
+          <h3 className="font-display text-xl">Neighbors</h3>
+          {neighbors.map((isle) => (
+            <button
+              key={isle.id}
+              type="button"
+              onClick={() => {
+                state.selectIsland(isle.id);
+                useGame.setState({ sheet: "native" });
+              }}
+              className="mt-2 flex min-h-[44px] w-full items-center gap-3 rounded-[var(--radius-md)] border border-border p-3 text-left"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">
+                  {isle.native!.name} <span className="text-muted">· {isle.name}</span>
+                </span>
+                <span className="block text-xs text-muted">
+                  {isle.native!.accords.map((id) => ACCORDS[id].name).join(", ") || "Nothing sworn yet"}
+                </span>
+              </span>
+              <span className="text-sm tabular">trust {Math.round(isle.native!.relation)}</span>
+            </button>
+          ))}
+        </section>
+      ) : null}
+
+      <section className="mt-6 rounded-[var(--radius-lg)] border border-border bg-surface p-4">
         <h3 className="font-display text-xl">Charter policies</h3>
         <p className="mt-2 text-sm text-accent">
-          Happiness {happiness(state)} · Prestige {prestige(state)}
+          Morale {mood}
+          {pace !== 1 && ` · all work ×${pace}`}
           {!state.independent && ` · Crown favor ${state.favor}`}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-muted">
-          Each point of happiness above or below 50 changes growth by 1%.
+        {moraleCauses(state).length ? (
+          <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
+            {moraleCauses(state).map((c) => (
+              <li key={c.label} className="rounded-full bg-bg-elevated px-2.5 py-1">
+                {c.label}{" "}
+                <span className={`tabular ${c.points > 0 ? "text-good" : "text-warn"}`}>
+                  {c.points > 0 ? "+" : ""}
+                  {c.points}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          Each point of morale above or below 50 changes growth by 1%. At 75 hands work a tenth
+          faster. Under 25 they drop a quarter of it.
           {!state.independent && " At 70+ favor, tariff hikes shrink by one point. At 30 or less, they grow by one."}
         </p>
         {(Object.keys(EDICTS) as Edict[]).map((id) => {
@@ -138,7 +209,7 @@ export function CrownView() {
           const effects = [
             rule.benefit,
             rule.gold && `${rule.gold > 0 ? "+" : ""}${rule.gold}g/day`,
-            rule.happiness && `${rule.happiness > 0 ? "+" : ""}${rule.happiness} happiness`,
+            rule.happiness && `${rule.happiness > 0 ? "+" : ""}${rule.happiness} morale`,
             !state.independent && rule.favor && `${rule.favor > 0 ? "+" : ""}${rule.favor} favor/day`,
           ].filter(Boolean);
           return (
@@ -173,6 +244,7 @@ export function CrownView() {
       <Button variant="quiet" className="mt-8" onClick={() => state.abandon()}>
         Abandon your colony
       </Button>
+      </div>
     </div>
   );
 }

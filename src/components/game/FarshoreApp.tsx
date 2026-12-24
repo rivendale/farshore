@@ -10,6 +10,7 @@ import { VictoryScreen } from "@/components/game/VictoryScreen";
 import { WorldMap } from "@/components/game/WorldMap";
 import { DAY_SECONDS } from "@/game/data/catalog";
 import { isSavePersistenceEnabled, setSavePersistence, writeSave } from "@/game/persist";
+import { playKey } from "@/game/navigation";
 import { createGame } from "@/game/sim/create";
 import { wireSound } from "@/game/sound";
 import { useGame } from "@/game/store";
@@ -95,6 +96,14 @@ export function FarshoreApp() {
       window.removeEventListener("pagehide", onHide);
     };
   }, [catchUp]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (useGame.getState().screen === "play" && playKey(e, useGame.getState())) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   if (screen === "title" || screen === "nation") return <TitleScreen />;
   if (screen === "victory") return <VictoryScreen />;

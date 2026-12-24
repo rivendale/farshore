@@ -74,6 +74,8 @@ export type Tile = {
   x: number;
   y: number;
   terrain: Terrain;
+  /** Land nobody from the colony has walked yet. Absent means charted. */
+  fog?: boolean;
 };
 
 export type ProdStatus = "working" | "unstaffed" | "missing-input" | "storage-full" | "unordered";
@@ -101,6 +103,57 @@ export type Colonist = {
   jobId: string | null;
   locked: boolean;
   trainDays: number;
+  /** Off leading an expedition: housed, but no use to a workshop until they return. */
+  away?: boolean;
+};
+
+export type AccordId = "passage" | "barter" | "grounds";
+
+export type SiteId =
+  | "quiet"
+  | "causeway"
+  | "terraces"
+  | "stair"
+  | "bellows"
+  | "lamp"
+  | "cisterns";
+
+/** One of the Seven Hearths, hidden on an island until a party walks past it. */
+export type Site = {
+  id: SiteId;
+  x: number;
+  y: number;
+  found: number | null;
+  fate: "honored" | "taken" | null;
+};
+
+export type PartyKind = "coast" | "inland";
+
+export type Party = {
+  id: string;
+  islandId: IslandId;
+  kind: PartyKind;
+  days: number;
+  total: number;
+  /** A colonist leads from a shore you own. Elsewhere the crew of `shipId` does. */
+  leaderId: string | null;
+  shipId: string | null;
+  jobId: string | null;
+  locked: boolean;
+};
+
+export type RequisitionId = "stores" | "tools" | "hands" | "powder";
+
+export type SupplyState = {
+  phase: "away" | "inbound" | "docked";
+  /** Days until the next phase. */
+  days: number;
+  visits: number;
+  met: number;
+  requisition: RequisitionId;
+  request: { good: GoodId; amount: number; gold: number } | null;
+  /** The good Europe is short of, from the packet's last news. */
+  demand: GoodId | null;
 };
 
 export type NativeState = {
@@ -114,6 +167,8 @@ export type NativeState = {
   mapGiven: boolean;
   lastRaidDay: number;
   vein: { x: number; y: number } | null;
+  accords: AccordId[];
+  lastBarterDay: number;
 };
 
 export type Island = {
@@ -130,6 +185,7 @@ export type Island = {
   storage: Stock;
   storageCap: number;
   native: NativeState | null;
+  sites: Site[];
   orders: ChainId[];
 };
 
@@ -235,10 +291,12 @@ export type GameState = {
   selectedIslandId: IslandId;
   selectedTile: { x: number; y: number } | null;
   selectedShipId: string;
-  sheet: "none" | "build" | "tile" | "ship" | "native" | "event" | "orders";
+  sheet: "none" | "build" | "tile" | "ship" | "native" | "event" | "orders" | "expedition";
   islands: Island[];
   ships: Ship[];
   colonists: Colonist[];
+  parties: Party[];
+  supply: SupplyState;
   europeVisited: boolean;
   rival: RivalState | null;
   prices: Record<GoodId, number>;

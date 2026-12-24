@@ -1,4 +1,6 @@
 import { Button } from "@/components/ui/button";
+import { ExpeditionSheet } from "@/components/game/ExpeditionSheet";
+import { PacketCard } from "@/components/game/PacketCard";
 import { GoodIcon } from "@/components/game/GoodIcon";
 import { ART, BUILDING_BY_ID, BUILDINGS, TRIBES, goodName, isUnlocked, stockHas, tileAllows } from "@/game/data/catalog";
 import { buildingDiagnostic, chainOfBuilding, CHAIN_BY_ID } from "@/game/data/chains";
@@ -12,10 +14,12 @@ import {
   workersOn,
   yieldMult,
 } from "@/game/data/people";
-import { outputBonus } from "@/game/sim/edicts";
+import { moraleOutput, outputBonus } from "@/game/sim/edicts";
+import { ACCORDS, ACCORD_IDS, accordBar } from "@/game/sim/accords";
+import { packetPort } from "@/game/sim/supply";
 import { adjacentChop } from "@/game/sim/world";
 import { enemyPower, hasStockade, houseFaction, isLandingTile, playerPower, warLabel } from "@/game/sim/war";
-import { useGame } from "@/game/store";
+import { tellWhy, useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
 import type { BuildingId, GoodId, Stock } from "@/game/types";
 import { Hammer, Trash2, X } from "lucide-react";
@@ -27,16 +31,16 @@ export function Inspector() {
   if (sheet === "none" || sheet === "orders") return null;
   // On a phone held sideways a bottom sheet covered nearly the whole map, so there it
   // becomes a side panel on the right, from below the header to above the bottom bar,
-  // clear of a notch on the right.
+  // clear of a notch on the right. A wide screen gets the same panel, so the map stays in view.
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:inset-x-auto short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:right-[var(--side-panel-right)] short-landscape:w-[var(--side-panel-w)] short-landscape:px-0"
+      className="pointer-events-none absolute inset-x-0 z-20 px-3 side-panel:inset-x-auto side-panel:top-[calc(var(--hud-bar-h,104px)+0.5rem)] side-panel:right-[var(--side-panel-right)] side-panel:w-[var(--side-panel-w)] side-panel:px-0"
       style={{ bottom: navHeight + 8 }}
     >
-      <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)] short-landscape:flex short-landscape:h-full short-landscape:flex-col">
+      <div className="pointer-events-auto mx-auto max-w-lg overflow-hidden rounded-[var(--radius-xl)] border border-border bg-surface shadow-[var(--shadow-panel)] side-panel:flex side-panel:max-h-full side-panel:flex-col short-landscape:h-full">
         <div className="flex items-center justify-between px-4 pt-3">
           <p className="font-display text-lg leading-none">
-            {sheet === "build" ? "Build" : sheet === "native" ? "A people already here" : "Plot"}
+            {sheet === "build" ? "Build" : sheet === "native" ? "A people already here" : sheet === "expedition" ? "Expeditions" : "Plot"}
           </p>
           <button
             type="button"
@@ -47,10 +51,11 @@ export function Inspector() {
             <X className="size-5" />
           </button>
         </div>
-        <div className="max-h-[42vh] overflow-y-auto px-3 pb-3 pt-2 short-landscape:max-h-none short-landscape:min-h-0 short-landscape:flex-1">
+        <div className="max-h-[42vh] overflow-y-auto px-3 pb-3 pt-2 side-panel:max-h-none side-panel:min-h-0 side-panel:flex-1">
           {sheet === "build" ? <BuildList /> : null}
           {sheet === "tile" ? <TileDetail /> : null}
           {sheet === "native" ? <NativeDetail /> : null}
+          {sheet === "expedition" ? <ExpeditionSheet /> : null}
         </div>
       </div>
     </div>
@@ -188,6 +193,7 @@ function TileDetail() {
   const want = JOB_PROFESSION[b.type];
   const product = Object.keys(def.produces)[0] as GoodId | undefined;
   const policy = outputBonus(state, b.type);
+  const morale = moraleOutput(state);
   const pool = joblessOn(state, island.id);
   const housed = state.colonists.filter((c) => c.islandId === island.id && c.homeId).length;
   const diag = buildingDiagnostic(state, island, b);
@@ -241,7 +247,8 @@ function TileDetail() {
         <div className="mt-2 rounded-[var(--radius-sm)] bg-bg-elevated p-2 text-xs leading-relaxed">
           <p className="text-accent">
             Crew ×{workerMult(state, b.id, b.type).toFixed(2)}
-            {policy !== 1 && ` · Policy ×${policy}`} · {goodName(product)} exports ×{specialistTradeMult(state, product).toFixed(2)}
+            {policy !== 1 && ` · Policy ×${policy}`}
+            {morale !== 1 && ` · Morale ×${morale}`} · {goodName(product)} exports ×{specialistTradeMult(state, product).toFixed(2)}
           </p>
           <p className="text-muted">
             A {professionName(want)} works at ×1.5 and earns +15% on all {goodName(product)} sales
@@ -277,6 +284,8 @@ function TileDetail() {
             .join(", ")}
         </p>
       ) : null}
+
+      {b.type === "dock" && packetPort(state).id === island.id ? <PacketCard className="mt-3" /> : null}
 
       {def.category === "house" && residents.length ? (
         <ul className="mt-3 flex flex-col gap-1">
@@ -476,18 +485,46 @@ function NativeDetail() {
         {island.owned && rel < 25 ? <li>The treeline is angry. Raids will come.</li> : null}
       </ul>
       <div className="mt-3 flex flex-col gap-2">
-        <Button size="sm" variant="ghost" onClick={() => gift()}>
+        <Button size="sm" variant="ghost" onClick={() => tellWhy(gift())}>
           Gift 25 gold
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => trade()}>
+        <Button size="sm" variant="ghost" onClick={() => tellWhy(trade())}>
           Trade 2 {goodName(tribe.wants)}
         </Button>
         {!island.owned ? (
-          <Button size="sm" onClick={() => settle()}>
+          <Button size="sm" onClick={() => tellWhy(settle())}>
             Ask settlement rights · 80g
           </Button>
         ) : null}
       </div>
+      <p className="mt-4 text-xs uppercase tracking-wider text-faint">Accords</p>
+      <ul className="mt-1 flex flex-col gap-2">
+        {ACCORD_IDS.map((id) => {
+          const def = ACCORDS[id];
+          const sworn = native.accords.includes(id);
+          const bar = accordBar(state, native, id, chops);
+          return (
+            <li
+              key={id}
+              className={`flex items-center gap-3 rounded-[var(--radius-md)] border p-3 ${sworn ? "border-good/70 bg-good/10" : "border-border bg-bg-elevated"}`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{def.name}</span>
+                <span className="block text-xs leading-snug text-muted">{def.benefit}</span>
+                {!sworn && bar ? <span className="mt-1 block text-xs text-warn">{bar}</span> : null}
+              </span>
+              {sworn ? (
+                <span className="text-xs text-good">Sworn</span>
+              ) : (
+                <Button size="sm" variant="ghost" disabled={Boolean(bar)} onClick={() => tellWhy(state.signAccord(id))}>
+                  {def.gold ? `Swear · ${def.gold}g` : "Swear"}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-faint">Below 25 trust, every accord is set aside.</p>
     </div>
   );
 }

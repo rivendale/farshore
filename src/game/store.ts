@@ -26,18 +26,26 @@ import type { Edict } from "@/game/sim/edicts";
 import { exportGold, depart, emptyStop, loadChainCargo } from "@/game/sim/routes";
 import { concludeWar, landHost, makeWar } from "@/game/sim/war";
 import { clearSave, loadSave, setSavePersistence, writeSave } from "@/game/persist";
+import { signAccord } from "@/game/sim/accords";
+import { partyOfShip, sendParty, settleSite } from "@/game/sim/parties";
 import { uid } from "@/game/sim/rng";
-import { catchUp, tickDay } from "@/game/sim/tick";
+import { fillRequest } from "@/game/sim/supply";
+import { catchUp, cloneState, tickDay } from "@/game/sim/tick";
+import { adjacentChop } from "@/game/sim/world";
 import type {
+  AccordId,
   BuildingId,
   ChainId,
   GameState,
   GoodId,
   IslandId,
   NationId,
+  PartyKind,
   PlayView,
   ProfessionId,
+  RequisitionId,
   RouteStop,
+  SiteId,
   Stock,
 } from "@/game/types";
 
@@ -92,6 +100,12 @@ type Actions = {
   engage: () => string | null;
   openLanding: () => void;
   raidRival: () => string | null;
+  openExpedition: () => void;
+  sendParty: (kind: PartyKind, leaderId?: string | null) => string | null;
+  settleSite: (id: SiteId, fate: "honored" | "taken") => string | null;
+  signAccord: (id: AccordId) => string | null;
+  setRequisition: (id: RequisitionId) => void;
+  fillRequest: () => string | null;
 };
 
 let saveTimer: number | null = null;
@@ -130,6 +144,13 @@ function hasDock(state: GameState, islandId: IslandId) {
   return isle?.buildings.some((b) => b.type === "dock") ?? false;
 }
 
+/** Why this ship cannot put to sea, or null when she can. */
+function shipBusy(state: GameState, ship: GameState["ships"][0] | undefined) {
+  if (!ship || ship.mission !== "idle") return "The ship is at sea.";
+  if (partyOfShip(state, ship.id)) return `${ship.name} is waiting on her shore party.`;
+  return null;
+}
+
 function commit(state: GameState) {
   refreshPeople(state);
   return state;
@@ -141,6 +162,17 @@ const empty: GameState = {
   nationId: null,
   tutorialStep: 0,
 };
+
+/** Run a sim rule on a copy, and keep the copy only if the rule allowed it. */
+function act(rule: (state: GameState) => string | null) {
+  const next = cloneState(useGame.getState());
+  const refused = rule(next);
+  if (refused) return refused;
+  commit(next);
+  useGame.setState(next);
+  scheduleSave(next);
+  return null;
+}
 
 export const useGame = create<GameState & Actions>()((set, get) => ({
   ...empty,
@@ -196,6 +228,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const native = isle.native && isle.native.x === x && isle.native.y === y;
     const b = isle.buildings.find((b) => b.x === x && b.y === y);
     const tile = isle.tiles.find((t) => t.x === x && t.y === y);
+    const site = isle.sites.find((s) => s.x === x && s.y === y && s.found && !s.fate);
     const landing = state.war?.landed && state.war.islandId === isle.id && state.war.x === x && state.war.y === y;
     if (landing) {
       set({ selectedTile: { x, y }, sheet: "tile" });
@@ -207,7 +240,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     }
     set({
       selectedTile: { x, y },
-      sheet: native ? "native" : b ? "tile" : "build",
+      sheet: native ? "native" : site || tile.fog ? "expedition" : b ? "tile" : "build",
     });
   },
 
@@ -357,6 +390,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (def.workers <= 0) return "This plot does not take a hand.";
     const person = state.colonists.find((c) => c.id === colonistId);
     if (!person || person.islandId !== isle.id) return "They are not on this shore.";
+    if (person.away) return `${person.name} is out with an expedition.`;
     if (!person.homeId) return "House them first.";
     if (workersOn(state, b.id).length >= def.workers && person.jobId !== b.id) {
       return "Full. Pull someone off first.";
@@ -428,7 +462,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
   sailEurope: () => {
     const state = get();
     const ship = selectedShip(state);
-    if (!ship || ship.mission !== "idle") return "The ship is at sea.";
+    const busy = shipBusy(state, ship);
+    if (busy) return busy;
     if (ship.location === "europe") return "Already in Europe.";
     const locIsle = ship.location === "sea" ? null : state.islands.find((i) => i.id === ship.location);
     if (locIsle?.owned && !hasDock(state, locIsle.id)) {
@@ -474,7 +509,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const state = get();
     const ship = selectedShip(state);
     const target = state.islands.find((i) => i.id === id);
-    if (!ship || ship.mission !== "idle") return "The ship is at sea.";
+    const busy = shipBusy(state, ship);
+    if (busy) return busy;
     if (!target) return "No such shore.";
     if (target.discovered) return "Already found.";
     const locIsle =
@@ -503,7 +539,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const state = get();
     const ship = selectedShip(state);
     const target = state.islands.find((i) => i.id === id);
-    if (!ship || ship.mission !== "idle") return "The ship is at sea.";
+    const busy = shipBusy(state, ship);
+    if (busy) return busy;
     if (!target?.discovered) return "Unknown waters.";
     if (ship.location === id) return "Already there.";
     const next = {
@@ -700,7 +737,8 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     const state = get();
     const ship = selectedShip(state);
     if (!ship) return "No ship.";
-    if (ship.mission !== "idle") return "The ship is at sea.";
+    const busy = shipBusy(state, ship);
+    if (busy) return busy;
     const islandId = home ?? state.selectedIslandId;
     const isle = state.islands.find((i) => i.id === islandId);
     if (!isle?.owned) return "That shore is not yours.";
@@ -1043,7 +1081,36 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     scheduleSave(next);
     return null;
   },
+
+  openExpedition: () =>
+    set((s) => ({ view: "island", sheet: s.sheet === "expedition" ? "none" : "expedition" })),
+
+  sendParty: (kind, leaderId = null) =>
+    act((s) => sendParty(s, s.selectedIslandId, kind, leaderId)),
+
+  settleSite: (id, fate) => act((s) => settleSite(s, id, fate)),
+
+  signAccord: (id) =>
+    act((s) => {
+      const isle = currentIsland(s);
+      return signAccord(s, isle.id, id, isle.native ? adjacentChop(isle, isle.native) : 0);
+    }),
+
+  setRequisition: (id) => {
+    set((s) => ({ supply: { ...s.supply, requisition: id } }));
+    scheduleSave(get());
+  },
+
+  fillRequest: () => act(fillRequest),
 }));
+
+/** Put a refused action's reason in the log, where every view shows it. */
+export function tellWhy(msg: string | null) {
+  if (!msg) return;
+  const next = { ...useGame.getState() };
+  notify(next, msg, "warn");
+  useGame.setState({ log: next.log });
+}
 
 export function useIsland() {
   return useGame((s) => s.islands.find((i) => i.id === s.selectedIslandId)!);

@@ -2,6 +2,8 @@
 
 /* A phone held sideways: wide but short. */
 @custom-variant short-landscape (@media (orientation: landscape) and (max-height: 500px));
+/* Room for a sheet beside the map instead of over it: a sideways phone, or a wide screen. */
+@custom-variant side-panel (@media ((orientation: landscape) and (max-height: 500px)) or (min-width: 1024px));
 
 /* The side panel on a sideways phone (Inspector), and the space the tutorial keeps
    clear of it (Tutorial). One definition, so the two cannot drift apart. */
@@ -193,6 +195,35 @@
 @keyframes glint {
   from { translate: -15px -4px; opacity: 0.14; }
   to { translate: 15px 4px; opacity: 0.8; }
+}
+
+/* Ground nobody has walked: low cloud, thick at the plot and thin at its edge. */
+.fog-bank {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #d6dcd4f7 48%, #c8d0cac2 70%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fog-bank { animation: fog-drift 9s ease-in-out infinite alternate; }
+  .beckon { animation: beckon 1.8s ease-in-out infinite alternate; }
+}
+@keyframes fog-drift {
+  from { translate: -5px 0; }
+  to { translate: 6px -3px; }
+}
+@keyframes beckon {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+/* Mist over an island on the chart that no ship has raised. */
+.chart-mist {
+  background:
+    radial-gradient(ellipse 30% 32% at 34% 42%, #e6dcc4, transparent),
+    radial-gradient(ellipse 30% 30% at 66% 40%, #ddd2b8, transparent),
+    radial-gradient(ellipse 34% 30% at 50% 62%, #e6dcc4, transparent),
+    radial-gradient(closest-side, #cfc3a6 55%, #cfc3a6b0 76%, transparent);
 }
 
 .island-vignette {

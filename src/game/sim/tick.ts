@@ -1,4 +1,4 @@
-import { happiness, outputBonus, tickEdicts } from "@/game/sim/edicts";
+import { happiness, moraleOutput, outputBonus, tickEdicts } from "@/game/sim/edicts";
 import { discover } from "@/game/sim/expeditions";
 import {
   BASE_PRICES,
@@ -15,6 +15,8 @@ import {
 } from "@/game/data/catalog";
 import { buildingWanted } from "@/game/data/chains";
 import { JOB_PROFESSION, professionName, refreshPeople, workerMult, workersOn } from "@/game/data/people";
+import { tickParties } from "@/game/sim/parties";
+import { tickSupply } from "@/game/sim/supply";
 import { recoverPrices, tickRoutes } from "@/game/sim/routes";
 import { uid } from "@/game/sim/rng";
 import { makeColonist } from "@/game/data/people";
@@ -71,6 +73,7 @@ function tickIsland(state: GameState, island: Island) {
   const school = islandSchool(state, island);
   const stock = { ...island.storage };
   const orders = island.orders ?? [];
+  const morale = moraleOutput(state);
 
   for (const b of island.buildings) {
     const def = BUILDING_BY_ID[b.type];
@@ -94,7 +97,7 @@ function tickIsland(state: GameState, island: Island) {
     .map((b) => ({
       b,
       def: BUILDING_BY_ID[b.type],
-      mult: workerMult(state, b.id, b.type) * outputBonus(state, b.type),
+      mult: workerMult(state, b.id, b.type) * outputBonus(state, b.type) * morale,
     }))
     .filter((x) => x.def.workers === 0 || x.mult > 0)
     .sort((a, b) => a.def.priority - b.def.priority);
@@ -402,7 +405,7 @@ function checkCharterVictory(state: GameState) {
   }
 }
 
-function cloneState(state: GameState): GameState {
+export function cloneState(state: GameState): GameState {
   return {
     ...state,
     islands: state.islands.map((i) => ({
@@ -410,9 +413,14 @@ function cloneState(state: GameState): GameState {
       buildings: i.buildings.map((b) => ({ ...b })),
       storage: { ...i.storage },
       native: i.native
-        ? { ...i.native, vein: i.native.vein ? { ...i.native.vein } : null }
+        ? {
+            ...i.native,
+            vein: i.native.vein ? { ...i.native.vein } : null,
+            accords: [...i.native.accords],
+          }
         : null,
       tiles: i.tiles.map((t) => ({ ...t })),
+      sites: i.sites.map((s) => ({ ...s })),
     })),
     ships: state.ships.map((s) => ({
       ...s,
@@ -422,6 +430,8 @@ function cloneState(state: GameState): GameState {
         : null,
     })),
     colonists: (state.colonists ?? []).map((c) => ({ ...c })),
+    parties: state.parties.map((p) => ({ ...p })),
+    supply: { ...state.supply },
     prices: { ...state.prices },
     fathers: [...state.fathers],
     log: [...state.log],
@@ -440,8 +450,10 @@ export function tickDay(state: GameState): GameState {
   tickEdicts(next);
   refreshPeople(next);
   for (const isle of next.islands) tickIsland(next, isle);
+  tickParties(next);
   tickShips(next);
   tickRoutes(next);
+  tickSupply(next);
   recoverPrices(next, BASE_PRICES);
   tickGrowth(next);
   refreshPeople(next);

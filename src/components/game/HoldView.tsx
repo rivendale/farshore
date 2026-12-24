@@ -3,7 +3,8 @@ import { GoodIcon } from "@/components/game/GoodIcon";
 import { GOODS, ISLAND_META, totalStock } from "@/game/data/catalog";
 import { CHAINS, CHAIN_BY_ID } from "@/game/data/chains";
 import { PROFESSIONS, professionName } from "@/game/data/people";
-import { useGame } from "@/game/store";
+import { partyOfShip } from "@/game/sim/parties";
+import { tellWhy, useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
 import type { ChainId, IslandId } from "@/game/types";
 
@@ -22,6 +23,8 @@ export function HoldView() {
   const prices = useGame((s) => s.prices);
   const island = useGame((s) => s.islands.find((i) => i.id === s.selectedIslandId)!);
   const europeVisited = useGame((s) => s.europeVisited);
+  const demand = useGame((s) => s.supply.demand);
+  const ashore = useGame((s) => partyOfShip(s, s.selectedShipId));
   const sailEurope = useGame((s) => s.sailEurope);
   const sailHome = useGame((s) => s.sailHome);
   const recruitProfession = useGame((s) => s.recruitProfession);
@@ -43,9 +46,10 @@ export function HoldView() {
 
   return (
     <div
-      className="absolute inset-0 flex flex-col overflow-y-auto bg-bg px-4 pb-28"
+      className="absolute inset-0 overflow-y-auto bg-bg px-4 pb-28"
       style={{ paddingTop: Math.max(96, hudHeight + 12) }}
     >
+      <div className="mx-auto flex max-w-2xl flex-col">
       <p className="font-display text-sm tracking-[0.18em] text-accent uppercase">The ship</p>
       {ships.length > 1 ? (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -72,6 +76,11 @@ export function HoldView() {
             : `Docked at ${portName(ship.location)}`}
         {` · ${totalStock(ship.cargo)}/${ship.cargoCap} cargo`}
       </p>
+      {ashore ? (
+        <p className="mt-2 rounded-[var(--radius-sm)] border border-border bg-surface px-3 py-2 text-sm">
+          Her crew is ashore for {ashore.days} more {ashore.days === 1 ? "day" : "days"}. She waits for them.
+        </p>
+      ) : null}
       {ship.waitReason && ship.mission === "idle" ? (
         <p className="mt-2 rounded-[var(--radius-sm)] border border-warn/50 bg-surface px-3 py-2 text-sm text-fg">
           {ship.waitReason}
@@ -121,6 +130,7 @@ export function HoldView() {
                   <p className="text-xs text-muted">
                     {n} in the hold
                     {inEurope ? ` · ${prices[g.id]}g` : ""}
+                    {demand === g.id ? " · scarce in Europe" : ""}
                   </p>
                 </div>
                 {inEurope ? (
@@ -177,6 +187,7 @@ export function HoldView() {
               : "Sail to Europe first to buy a second ship"}
         </Button>
       </div>
+      </div>
     </div>
   );
 }
@@ -221,15 +232,7 @@ function OrderPicker({
               key={id}
               disabled={atSea || inEurope}
               onClick={() => {
-                const msg = setShipOrder(id, home);
-                if (msg) {
-                  useGame.setState((s) => ({
-                    log: [
-                      { id: `n-${s.day}`, day: s.day, text: msg, tone: "warn" as const },
-                      ...s.log,
-                    ].slice(0, 40),
-                  }));
-                }
+                tellWhy(setShipOrder(id, home));
               }}
             >
               Run {c.name.toLowerCase()}
@@ -239,7 +242,7 @@ function OrderPicker({
         })}
       </div>
       {!inEurope ? (
-        <Button className="mt-3" variant="ghost" disabled={atSea} onClick={() => sailEurope()}>
+        <Button className="mt-3" variant="ghost" disabled={atSea} onClick={() => tellWhy(sailEurope())}>
           Sail to Europe once · 8 days
         </Button>
       ) : null}
