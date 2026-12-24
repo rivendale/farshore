@@ -3,6 +3,7 @@ import { makeColonist, refreshPeople } from "@/game/data/people";
 import { addFavor } from "@/game/sim/edicts";
 import { charterRank } from "@/game/sim/expeditions";
 import { mulberry32, randInt, uid } from "@/game/sim/rng";
+import { fieldsOf, isKeyOf, isWhole, wholeOr } from "@/game/sim/saved";
 import type { GameState, GoodId, Island, RequisitionId, Stock, SupplyState } from "@/game/types";
 
 /** What you ask the packet to carry out next time. */
@@ -45,18 +46,44 @@ export function newSupply(): SupplyState {
   };
 }
 
-export function fillSupply(raw: SupplyState | undefined): SupplyState {
+/** Largest order, in goods or gold, a save may hold. Real ones stay in the hundreds. */
+const MAX_ORDER = 10_000;
+const MAX_VISITS = 100_000;
+const MAX_MET = 1_000;
+
+/** The longest each phase lasts. Past 2^53 a countdown never moves, and no ship would come. */
+const PHASE_DAYS: Record<SupplyState["phase"], number> = {
+  away: AWAY_DAYS,
+  inbound: INBOUND_DAYS,
+  docked: DOCKED_DAYS,
+};
+
+/** The ship's order if it can be filled. A negative amount would add goods and pay for them. */
+function usableRequest(raw: unknown): SupplyState["request"] {
+  const order = fieldsOf(raw);
+  if (!order) return null;
+  const { good, amount, gold } = order;
+  if (!isKeyOf(BASE_PRICES, good)) return null;
+  if (!isWhole(amount, 1, MAX_ORDER) || !isWhole(gold, 0, MAX_ORDER)) return null;
+  return { good, amount, gold };
+}
+
+/** Rebuilt field by field, so nothing unchecked in a save reaches the game. */
+export function fillSupply(raw: unknown): SupplyState {
   const base = newSupply();
-  if (!raw || typeof raw !== "object") return base;
-  const next = { ...base, ...raw };
-  if (typeof next.requisition !== "string" || !Object.hasOwn(REQUISITIONS, next.requisition)) {
-    next.requisition = base.requisition;
-  }
-  // Past 2^53 a countdown never moves, and the ship would never come.
-  if (!Number.isInteger(next.days) || next.days < 1 || next.days > AWAY_DAYS) {
-    next.days = base.days;
-  }
-  return next;
+  const own = fieldsOf(raw);
+  if (!own) return base;
+  const phase = isKeyOf(PHASE_DAYS, own.phase) ? own.phase : base.phase;
+  const longest = PHASE_DAYS[phase];
+  return {
+    phase,
+    days: wholeOr(own.days, 1, longest, Math.min(base.days, longest)),
+    visits: wholeOr(own.visits, 0, MAX_VISITS, base.visits),
+    met: wholeOr(own.met, 0, MAX_MET, base.met),
+    requisition: isKeyOf(REQUISITIONS, own.requisition) ? own.requisition : base.requisition,
+    request: usableRequest(own.request),
+    demand: FASHIONS.find((good) => good === own.demand) ?? null,
+  };
 }
 
 function pushLog(state: GameState, text: string, tone: GameState["log"][0]["tone"]) {
@@ -179,8 +206,9 @@ export function tickSupply(state: GameState) {
 /** Fill the packet's order from the port's stores. */
 export function fillRequest(state: GameState): string | null {
   const { supply } = state;
-  if (supply.phase !== "docked" || !supply.request) return "No order to fill.";
-  const { good, amount, gold } = supply.request;
+  const order = usableRequest(supply.request);
+  if (supply.phase !== "docked" || !order) return "No order to fill.";
+  const { good, amount, gold } = order;
   const port = packetPort(state);
   if ((port.storage[good] ?? 0) < amount) {
     return `${port.name} needs ${amount} ${goodName(good).toLowerCase()} in store.`;

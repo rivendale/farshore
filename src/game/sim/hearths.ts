@@ -1,5 +1,6 @@
 import { isCoastTile } from "@/game/data/catalog";
 import { mulberry32 } from "@/game/sim/rng";
+import { LAST_DAY, isWhole } from "@/game/sim/saved";
 import type { Island, IslandId, PartyKind, Site, SiteId, Tile } from "@/game/types";
 
 /**
@@ -133,7 +134,7 @@ export function fillHearths(island: Island, raw: unknown, seed: number): Site[] 
       id: site.id,
       x: placed ? own.x! : site.x,
       y: placed ? own.y! : site.y,
-      found: Number.isFinite(own.found) ? own.found! : null,
+      found: isWhole(own.found, 1, LAST_DAY) ? own.found : null,
       fate: own.fate === "honored" || own.fate === "taken" ? own.fate : null,
     };
   });

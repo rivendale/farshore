@@ -1,8 +1,10 @@
 import { SAVE_KEY, SAVE_VERSION } from "@/game/data/catalog";
 import { migrateOrders } from "@/game/data/chains";
 import { migratePeople } from "@/game/data/people";
-import { EDICTS, type Edict } from "@/game/sim/edicts";
+import { EDICTS } from "@/game/sim/edicts";
+import { fillDiscoveries } from "@/game/sim/expeditions";
 import { fillParties } from "@/game/sim/parties";
+import { isKeyOf } from "@/game/sim/saved";
 import { fillSupply } from "@/game/sim/supply";
 import { catchUp } from "@/game/sim/tick";
 import { migrateWorld } from "@/game/sim/world";
@@ -15,10 +17,10 @@ export function migrate(raw: GameState): GameState {
   s = migrateWorld(s);
   s = migrateOrders(s);
   s.edicts = Array.isArray(s.edicts)
-    ? [...new Set(s.edicts.filter((id): id is Edict => typeof id === "string" && Object.hasOwn(EDICTS, id)))]
+    ? [...new Set(s.edicts.filter((id) => isKeyOf(EDICTS, id)))]
     : [];
   s.favor = typeof s.favor === "number" && Number.isFinite(s.favor) ? Math.max(0, Math.min(100, s.favor)) : 50;
-  s.discoveries = s.discoveries && typeof s.discoveries === "object" && !Array.isArray(s.discoveries) ? s.discoveries : {};
+  s.discoveries = fillDiscoveries(s.discoveries);
   fillParties(s);
   s.supply = fillSupply(s.supply);
   s.version = SAVE_VERSION;

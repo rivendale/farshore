@@ -4,6 +4,7 @@ import { shiftTrust } from "@/game/sim/accords";
 import { addFavor } from "@/game/sim/edicts";
 import { HEARTHS } from "@/game/sim/hearths";
 import { uid } from "@/game/sim/rng";
+import { fieldsOf, isKeyOf, isWhole, textOr } from "@/game/sim/saved";
 import type {
   Colonist,
   GameState,
@@ -217,25 +218,38 @@ function comeHome(state: GameState, party: Party) {
 /** Longest march a save may hold. Real ones take days; past 2^53 a countdown never moves. */
 const MAX_PARTY_DAYS = 365;
 
+/** A saved party rebuilt field by field, or null when no island can finish it. */
+function fillParty(state: GameState, raw: unknown): Party | null {
+  const own = fieldsOf(raw);
+  const isle = state.islands.find((i) => i.id === own?.islandId);
+  if (!own || !isle || !isKeyOf(PARTY_DAYS, own.kind)) return null;
+  if (!isWhole(own.total, 1, MAX_PARTY_DAYS) || !isWhole(own.days, 1, own.total)) return null;
+  return {
+    id: textOr(own.id, uid("p")),
+    islandId: isle.id,
+    kind: own.kind,
+    days: own.days,
+    total: own.total,
+    leaderId: textOr(own.leaderId, null),
+    shipId: textOr(own.shipId, null),
+    jobId: textOr(own.jobId, null),
+    locked: own.locked === true,
+  };
+}
+
 /** Drop saved parties no island can finish, and bring home any leader left without one. */
 export function fillParties(state: GameState) {
-  const raw: (Party | null)[] = Array.isArray(state.parties) ? state.parties : [];
-  state.parties = raw.filter(
-    (p): p is Party =>
-      Boolean(p) &&
-      state.islands.some((i) => i.id === p!.islandId) &&
-      typeof p!.kind === "string" &&
-      Object.hasOwn(PARTY_DAYS, p!.kind) &&
-      Number.isInteger(p!.days) &&
-      Number.isInteger(p!.total) &&
-      p!.days >= 1 &&
-      p!.days <= p!.total &&
-      p!.total <= MAX_PARTY_DAYS,
-  );
+  const raw: unknown[] = Array.isArray(state.parties) ? state.parties : [];
+  state.parties = raw.map((p) => fillParty(state, p)).filter((p) => p !== null);
   for (const c of state.colonists) {
-    if (!c.away || state.parties.some((p) => p.leaderId === c.id)) continue;
-    delete c.away;
-    c.locked = false;
+    if (!c.away) {
+      delete c.away;
+    } else if (state.parties.some((p) => p.leaderId === c.id)) {
+      c.away = true;
+    } else {
+      delete c.away;
+      c.locked = false;
+    }
   }
 }
 

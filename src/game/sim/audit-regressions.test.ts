@@ -4,7 +4,7 @@ import { migrate } from "@/game/persist";
 import { createGame } from "@/game/sim/create";
 import { prestige } from "@/game/sim/expeditions";
 import { LANDING_GOLD, planParty, sendParty, settleSite } from "@/game/sim/parties";
-import { INBOUND_DAYS } from "@/game/sim/supply";
+import { INBOUND_DAYS, fillRequest, newSupply } from "@/game/sim/supply";
 import { tickDay } from "@/game/sim/tick";
 import { concludeWar, makeWar } from "@/game/sim/war";
 import { useGame } from "@/game/store";
@@ -183,6 +183,247 @@ describe("Malformed version 7 saves", () => {
   });
 });
 
+/** JSON that has crashed the game, or slipped past a check, in one field or another. */
+const JUNK = [{ toString: null }, [], ["food"], -1, 0.5, 42, 1e20, "", "toString", true, null];
+
+describe("Supply ship in malformed saves", () => {
+  /** A save with the ship in port, wanting 6 lumber for 28 gold. */
+  function docked(spoil: (supply: any) => void = () => {}) {
+    const state = createGame("england", 9);
+    state.supply = {
+      phase: "docked",
+      days: 3,
+      visits: 4,
+      met: 2,
+      requisition: "tools",
+      request: { good: "lumber", amount: 6, gold: 28 },
+      demand: "rum",
+    };
+    return saved(state, (raw) => spoil(raw.supply));
+  }
+
+  it("keeps every field of a sound one", () => {
+    assert.deepEqual(migrate(docked()).supply, docked().supply);
+  });
+
+  it("starts orders met again from none when the count is unusable", () => {
+    for (const met of [-1, 1.5, 1001, 1e20, "2", null, { toString: null }]) {
+      const next = migrate(docked((s) => (s.met = met)));
+      assert.equal(next.supply.met, 0, `met ${JSON.stringify(met)}`);
+      assert.equal(prestige(next), 0);
+    }
+  });
+
+  it("starts visits again from none when the count is unusable, and still lands", () => {
+    for (const visits of [{ toString: null }, -1, 1.5, 100_001, 1e20, "4", null]) {
+      const next = migrate(docked((s) => Object.assign(s, { visits, phase: "inbound", days: 1 })));
+      assert.equal(next.supply.visits, 0, `visits ${JSON.stringify(visits)}`);
+      const landed = tickDay(next);
+      assert.equal(landed.supply.phase, "docked");
+      assert.equal(landed.supply.visits, 1);
+    }
+  });
+
+  it("forgets a demand Europe cannot have", () => {
+    for (const demand of [42, "gold", "toString", ["rum"], { toString: null }, true]) {
+      const next = migrate(docked((s) => (s.demand = demand)));
+      assert.equal(next.supply.demand, null, `demand ${JSON.stringify(demand)}`);
+    }
+  });
+
+  it("drops an order that cannot be filled", () => {
+    const good = [42, "gold", "toString", ["lumber"], { toString: null }, null];
+    const amount = [-6, 0, 1.5, 10_001, 1e20, "6", null, { toString: null }];
+    const gold = [-28, 1.5, 10_001, 1e20, "28", null, { toString: null }];
+    const spoiled = [
+      ...good.map((v) => ({ good: v })),
+      ...amount.map((v) => ({ amount: v })),
+      ...gold.map((v) => ({ gold: v })),
+    ];
+    for (const fields of spoiled) {
+      const next = migrate(docked((s) => Object.assign(s.request, fields)));
+      assert.equal(next.supply.request, null, JSON.stringify(fields));
+    }
+    for (const request of [7, "lumber", [], true, {}]) {
+      assert.equal(migrate(docked((s) => (s.request = request))).supply.request, null);
+    }
+  });
+
+  it("will not fill a bad order even when one is already in play", () => {
+    for (const amount of [-6, 0, NaN, 1e20]) {
+      const state = createGame("england", 9);
+      state.supply = {
+        ...newSupply(),
+        phase: "docked",
+        request: { good: "food", amount, gold: 500 },
+      };
+      const before = structuredClone(state);
+      assert.equal(fillRequest(state), "No order to fill.");
+      assert.deepEqual(state, before);
+    }
+  });
+
+  it("falls back to a ship at sea when the phase is unknown", () => {
+    for (const phase of ["sunk", "toString", 42, ["docked"], { toString: null }, null]) {
+      assert.equal(migrate(docked((s) => (s.phase = phase))).supply.phase, "away");
+    }
+  });
+
+  it("holds each phase to its own length", () => {
+    for (const phase of ["inbound", "docked"]) {
+      const next = migrate(docked((s) => Object.assign(s, { phase, days: 28 })));
+      assert.equal(next.supply.days, INBOUND_DAYS);
+    }
+  });
+
+  it("starts over when the whole section is not an object", () => {
+    for (const supply of [...JUNK, undefined]) {
+      const next = migrate(saved(createGame("england", 9), (raw) => (raw.supply = supply)));
+      assert.deepEqual(next.supply, newSupply());
+    }
+  });
+});
+
+describe("Every version 7 field", () => {
+  /** A colony with something in every section, so that each field is there to spoil. */
+  function busy() {
+    const state = createGame("england", 9);
+    state.day = 30;
+    const kaneska = isle(state, "kaneska");
+    kaneska.discovered = true;
+    Object.assign(kaneska.sites[0], { found: 4, fate: "honored" });
+    Object.assign(kaneska.native!, { relation: 60, accords: ["passage", "barter"] });
+    assert.equal(sendParty(state, "haven", "inland", state.colonists[0].id), null);
+    state.edicts = ["dealing"];
+    state.discoveries = { kaneska: 5 };
+    state.supply = {
+      ...newSupply(),
+      phase: "docked",
+      days: 3,
+      request: { good: "food", amount: 6, gold: 20 },
+      demand: "rum",
+    };
+    Object.assign(state.ships[0], {
+      fromPort: "europe",
+      voyageDays: 8,
+      waitReason: "Held in port",
+    });
+    const mill = { id: "mill", type: "sawmill" as const, x: 4, y: 4, filled: 0 };
+    kaneska.buildings.push({
+      ...mill,
+      idle: true,
+      satisfied: true,
+      prodStatus: "missing-input",
+      missingGood: "lumber",
+      missingNeed: 2,
+      missingHave: 0,
+    });
+    return state;
+  }
+
+  const SECTIONS: Record<string, (raw: any) => any> = {
+    supply: (raw) => raw.supply,
+    "supply.request": (raw) => raw.supply.request,
+    native: (raw) => raw.islands[1].native,
+    "native.vein": (raw) => raw.islands[1].native.vein,
+    "native.accords": (raw) => raw.islands[1].native.accords,
+    site: (raw) => raw.islands[1].sites[0],
+    party: (raw) => raw.parties[0],
+    edicts: (raw) => raw.edicts,
+    discoveries: (raw) => raw.discoveries,
+  };
+  /** Newer fields that sit on older records. */
+  const FIELDS: Record<string, [(raw: any) => any, string[]]> = {
+    save: [(raw) => raw, ["supply", "parties", "edicts", "discoveries", "favor"]],
+    island: [(raw) => raw.islands[1], ["sites"]],
+    tile: [(raw) => raw.islands[1].tiles[40], ["fog"]],
+    colonist: [(raw) => raw.colonists[0], ["away"]],
+    ship: [(raw) => raw.ships[0], ["fromPort", "voyageDays", "waitReason"]],
+    building: [
+      (raw) => raw.islands[1].buildings[0],
+      ["prodStatus", "missingGood", "missingNeed", "missingHave"],
+    ],
+  };
+  for (const [name, at] of Object.entries(SECTIONS)) FIELDS[name] = [at, Object.keys(at(busy()))];
+
+  /** Everything version 7 added, as text: throws on what cannot be shown. */
+  function show(state: GameState) {
+    const { supply, parties, edicts, discoveries, islands, ships } = state;
+    const shown: object[] = [
+      supply,
+      supply.request ?? {},
+      discoveries,
+      ...parties,
+      edicts,
+      ...ships.map(({ fromPort, voyageDays, waitReason }) => ({
+        fromPort,
+        voyageDays,
+        waitReason,
+      })),
+    ];
+    for (const i of islands) {
+      shown.push(...i.sites);
+      if (i.native) shown.push(i.native, i.native.vein ?? {}, i.native.accords);
+      for (const b of i.buildings) shown.push(b);
+    }
+    for (const part of shown) {
+      for (const [key, value] of Object.entries(part)) {
+        const text = `${key}: ${value}`;
+        assert.ok(typeof value !== "number" || Number.isFinite(value), text);
+      }
+    }
+  }
+
+  for (const [name, [at, keys]] of Object.entries(FIELDS)) {
+    it(`survives junk in ${name}`, () => {
+      assert.ok(keys.length);
+      for (const key of keys) {
+        for (const junk of JUNK) {
+          const what = `${name}.${key} = ${JSON.stringify(junk)}`;
+          const next = migrate(saved(busy(), (raw) => (at(raw)[key] = junk)));
+          assert.doesNotThrow(() => {
+            show(next);
+            fillRequest(next);
+            show(run(next, 45));
+          }, what);
+          assert.deepEqual(migrate(saved(next)), next, `${what} settles in one pass`);
+        }
+      }
+    });
+  }
+
+  it("keeps a sound save exactly as it was", () => {
+    const state = busy();
+    const next = migrate(saved(state));
+    for (const key of ["supply", "parties", "edicts", "discoveries", "favor", "ships"] as const) {
+      assert.deepEqual(next[key], state[key], key);
+    }
+    for (const key of ["native", "sites", "tiles", "buildings"] as const) {
+      const of = (s: GameState) => s.islands.map((i) => i[key]);
+      assert.deepEqual(of(next), of(state), key);
+    }
+  });
+
+  it("gives a nation back its own name, village and people", () => {
+    const state = busy();
+    const { tribeId, name, x, y } = isle(state, "kaneska").native!;
+    const next = migrate(
+      saved(state, (raw) =>
+        Object.assign(raw.islands[1].native, { tribeId: "toString", name: {}, x: 1e20, y: null }),
+      ),
+    );
+    const native = isle(next, "kaneska").native!;
+    assert.deepEqual([native.tribeId, native.name, native.x, native.y], [tribeId, name, x, y]);
+  });
+
+  it("does not hold a nation to a day still to come", () => {
+    const days = { lastGiftDay: 1e20, lastBarterDay: 31, lastRaidDay: 1e20 };
+    const next = migrate(saved(busy(), (raw) => Object.assign(raw.islands[1].native, days)));
+    const native = isle(next, "kaneska").native!;
+    assert.deepEqual([native.lastGiftDay, native.lastBarterDay, native.lastRaidDay], [-20, 0, -40]);
+  });
+});
+
 describe("Hearths in migrated saves", () => {
   /** A version 6 save of `seed` with every island found: no fog, no hearths. */
   function legacy(seed: number) {
@@ -210,7 +451,15 @@ describe("Hearths in migrated saves", () => {
       const fresh = isle(createGame("england", seed), "kaneska").sites;
       const old = legacy(seed);
       const { x, y } = fresh.find((s) => s.id === "terraces")!;
-      const hut = { id: "hut", type: "hut" as const, x, y, filled: 0, idle: false, satisfied: true };
+      const hut = {
+        id: "hut",
+        type: "hut" as const,
+        x,
+        y,
+        filled: 0,
+        idle: false,
+        satisfied: true,
+      };
       isle(old, "kaneska").buildings.push(hut);
       const [causeway, terraces] = isle(migrate(old), "kaneska").sites;
       assert.deepEqual(causeway, fresh[0]);

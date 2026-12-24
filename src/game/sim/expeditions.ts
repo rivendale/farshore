@@ -1,6 +1,7 @@
 import type { GameState, IslandId } from "@/game/types";
 import { HEARTHS } from "@/game/sim/hearths";
 import { uid } from "@/game/sim/rng";
+import { LAST_DAY, fieldsOf, isWhole } from "@/game/sim/saved";
 
 export const LANDMARKS = [
   {
@@ -34,6 +35,17 @@ export const LANDMARKS = [
 ] as const;
 
 export type LandmarkPort = (typeof LANDMARKS)[number]["port"];
+
+/** The landmarks a save may keep: real ones, each with the day it was charted. */
+export function fillDiscoveries(raw: unknown): GameState["discoveries"] {
+  const own = fieldsOf(raw) ?? {};
+  const kept: GameState["discoveries"] = {};
+  for (const { port } of LANDMARKS) {
+    const day = own[port];
+    if (isWhole(day, 1, LAST_DAY)) kept[port] = day;
+  }
+  return kept;
+}
 
 /** Standing the whole atlas is worth, on top of its seven pages. */
 export const ATLAS_PRESTIGE = 20;
