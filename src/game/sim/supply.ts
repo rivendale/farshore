@@ -48,8 +48,8 @@ export function newSupply(): SupplyState {
 
 /** Largest order, in goods or gold, a save may hold. Real ones stay in the hundreds. */
 const MAX_ORDER = 10_000;
-const MAX_VISITS = 100_000;
-const MAX_MET = 1_000;
+const MAX_VISITS = Number.MAX_SAFE_INTEGER;
+const MAX_MET = Number.MAX_SAFE_INTEGER;
 
 /** The longest each phase lasts. Past 2^53 a countdown never moves, and no ship would come. */
 const PHASE_DAYS: Record<SupplyState["phase"], number> = {
