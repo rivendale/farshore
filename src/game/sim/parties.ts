@@ -214,6 +214,9 @@ function comeHome(state: GameState, party: Party) {
   return leader;
 }
 
+/** Longest march a save may hold. Real ones take days; past 2^53 a countdown never moves. */
+const MAX_PARTY_DAYS = 365;
+
 /** Drop saved parties no island can finish, and bring home any leader left without one. */
 export function fillParties(state: GameState) {
   const raw: (Party | null)[] = Array.isArray(state.parties) ? state.parties : [];
@@ -221,10 +224,13 @@ export function fillParties(state: GameState) {
     (p): p is Party =>
       Boolean(p) &&
       state.islands.some((i) => i.id === p!.islandId) &&
+      typeof p!.kind === "string" &&
       Object.hasOwn(PARTY_DAYS, p!.kind) &&
-      Number.isFinite(p!.days) &&
-      Number.isFinite(p!.total) &&
-      p!.total > 0,
+      Number.isInteger(p!.days) &&
+      Number.isInteger(p!.total) &&
+      p!.days >= 1 &&
+      p!.days <= p!.total &&
+      p!.total <= MAX_PARTY_DAYS,
   );
   for (const c of state.colonists) {
     if (!c.away || state.parties.some((p) => p.leaderId === c.id)) continue;

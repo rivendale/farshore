@@ -83,6 +83,53 @@ describe("Malformed version 7 saves", () => {
     assert.doesNotThrow(() => run(next, 20));
   });
 
+  /** Kinds and lengths that once got past the checks, or threw inside them. */
+  const spoiled: [string, object][] = [
+    ["a kind that cannot be made a key", { kind: { toString: null } }],
+    ["a kind that only looks like a key", { kind: ["inland"] }],
+    ["days too large to count down", { days: 1e20 }],
+    ["days and total too large to count down", { days: 1e20, total: 1e20 }],
+    ["a total past a year", { total: 366 }],
+    ["more days than its total", { days: 7, total: 6 }],
+    ["part of a day", { days: 1.5 }],
+    ["no days left", { days: 0 }],
+  ];
+  for (const [what, fields] of spoiled) {
+    it(`drops a party with ${what} and brings its leader home`, () => {
+      const state = createGame("england", 9);
+      const leader = state.colonists[0];
+      assert.equal(sendParty(state, "haven", "inland", leader.id), null);
+      const next = migrate(saved(state, (raw) => Object.assign(raw.parties[0], fields)));
+      assert.deepEqual(next.parties, []);
+      const home = next.colonists.find((c) => c.id === leader.id)!;
+      assert.equal(home.away, undefined);
+      assert.equal(home.locked, false);
+      assert.doesNotThrow(() => run(next, 20));
+    });
+  }
+
+  it("falls back to stores when the requisition is not a name", () => {
+    for (const requisition of [{ toString: null }, ["tools"], "toString", null]) {
+      const next = migrate(
+        saved(createGame("england", 9), (raw) => (raw.supply.requisition = requisition)),
+      );
+      assert.equal(next.supply.requisition, "stores");
+    }
+  });
+
+  it("drops accords and hearths whose ids are not names", () => {
+    const state = createGame("england", 9);
+    Object.assign(isle(state, "kaneska").native!, { accords: ["passage"], relation: 60 });
+    const next = migrate(
+      saved(state, (raw) => {
+        raw.islands[1].native.accords.push({ toString: null }, ["barter"]);
+        raw.islands[1].sites.unshift({ id: { toString: null } }, { id: ["causeway"], found: 2 });
+      }),
+    );
+    assert.deepEqual(isle(next, "kaneska").native!.accords, ["passage"]);
+    assert.deepEqual(sites(next), sites(state));
+  });
+
   it("drops accords nobody has heard of, and any held without trust", () => {
     const state = createGame("england", 9);
     isle(state, "kaneska").native!.accords = ["passage"];

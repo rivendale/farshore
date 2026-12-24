@@ -47,7 +47,9 @@ export function fillSupply(raw: SupplyState | undefined): SupplyState {
   const base = newSupply();
   if (!raw || typeof raw !== "object") return base;
   const next = { ...base, ...raw };
-  if (!Object.hasOwn(REQUISITIONS, next.requisition)) next.requisition = base.requisition;
+  if (typeof next.requisition !== "string" || !Object.hasOwn(REQUISITIONS, next.requisition)) {
+    next.requisition = base.requisition;
+  }
   if (!Number.isFinite(next.days)) next.days = base.days;
   return next;
 }
