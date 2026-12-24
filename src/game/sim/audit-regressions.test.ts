@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { migrate } from "@/game/persist";
+import { createGame } from "@/game/sim/create";
+import { prestige } from "@/game/sim/expeditions";
+import { LANDING_GOLD, planParty, sendParty, settleSite } from "@/game/sim/parties";
+import { INBOUND_DAYS } from "@/game/sim/supply";
+import { tickDay } from "@/game/sim/tick";
+import { concludeWar, makeWar } from "@/game/sim/war";
+import { useGame } from "@/game/store";
+import type { GameState, IslandId } from "@/game/types";
+
+const isle = (s: GameState, id: IslandId = "haven") => s.islands.find((i) => i.id === id)!;
+const sites = (s: GameState) => s.islands.map((i) => i.sites);
+
+function run(state: GameState, days: number) {
+  let next = state;
+  for (let i = 0; i < days; i++) next = tickDay(next);
+  return next;
+}
+
+/** What a save read back from storage looks like, with whatever the test spoils in it. */
+function saved(state: GameState, spoil: (raw: any) => void = () => {}) {
+  const raw = JSON.parse(JSON.stringify(state));
+  spoil(raw);
+  return raw as GameState;
+}
+
+describe("Malformed version 7 saves", () => {
+  it("drops unknown hearths, keeps the good ones and restores what is missing", () => {
+    const state = createGame("england", 9);
+    Object.assign(isle(state, "kaneska").sites[0], { found: 4, fate: "honored" });
+    const next = migrate(
+      saved(state, (raw) => {
+        raw.islands[0].sites = [null, 7, { id: "atlantis", x: 1, y: 1, found: 2, fate: "taken" }];
+        raw.islands[1].sites.push({ id: "constructor" }, { ...raw.islands[1].sites[0] });
+        raw.islands[2].sites = "none";
+        Object.assign(raw.islands[3].sites[0], { x: null, found: "soon", fate: "eaten" });
+      }),
+    );
+    assert.deepEqual(sites(next), sites(state));
+    assert.ok(Number.isFinite(prestige(next)));
+    assert.doesNotThrow(() => run(next, 20));
+  });
+
+  it("does not chart explored ground again, or fog it, when it restores a hearth", () => {
+    const state = createGame("england", 9);
+    const kaneska = isle(state, "kaneska");
+    kaneska.discovered = true;
+    delete kaneska.tiles.find((t) => t.fog)!.fog;
+    const next = migrate(saved(state, (raw) => (raw.islands[1].sites = [{ id: "atlantis" }])));
+    assert.deepEqual(isle(next, "kaneska").tiles, kaneska.tiles);
+    assert.deepEqual(isle(next, "kaneska").sites, kaneska.sites);
+  });
+
+  it("drops expeditions that cannot finish and brings their leaders home", () => {
+    const state = createGame("england", 9);
+    isle(state).sites[0].found = null;
+    const [lost, out] = state.colonists;
+    assert.equal(sendParty(state, "haven", "inland", out.id), null);
+    lost.away = true;
+    lost.locked = true;
+    const good = structuredClone(state.parties[0]);
+    const next = migrate(
+      saved(state, (raw) => {
+        const bad = { ...good, leaderId: lost.id };
+        raw.parties.unshift(
+          null,
+          "party",
+          { ...bad, islandId: "atlantis" },
+          { ...bad, islandId: undefined },
+          { ...bad, kind: "toString" },
+          { ...bad, days: null },
+          { ...bad, total: 0 },
+        );
+      }),
+    );
+    assert.deepEqual(next.parties, [good]);
+    const person = (id: string) => next.colonists.find((c) => c.id === id)!;
+    assert.equal(person(lost.id).away, undefined);
+    assert.equal(person(lost.id).locked, false);
+    assert.equal(person(out.id).away, true);
+    assert.doesNotThrow(() => run(next, 20));
+  });
+
+  it("drops accords nobody has heard of, and any held without trust", () => {
+    const state = createGame("england", 9);
+    isle(state, "kaneska").native!.accords = ["passage"];
+    Object.assign(isle(state, "cinder").native!, { accords: ["barter"], relation: 24 });
+    const next = migrate(
+      saved(state, (raw) => raw.islands[1].native.accords.push("tribute", null, "passage")),
+    );
+    assert.deepEqual(isle(next, "kaneska").native!.accords, ["passage"]);
+    assert.deepEqual(isle(next, "cinder").native!.accords, []);
+  });
+});
+
+describe("Hearths in migrated saves", () => {
+  /** A version 6 save of `seed` with every island found: no fog, no hearths. */
+  function legacy(seed: number) {
+    const state = createGame("england", seed);
+    state.version = 6;
+    return saved(state, (raw) => {
+      for (const i of raw.islands) {
+        i.discovered = true;
+        delete i.sites;
+        for (const t of i.tiles) delete t.fog;
+      }
+    });
+  }
+
+  it("lie where a new game with the same seed puts them, on found islands too", () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const next = migrate(legacy(seed));
+      assert.deepEqual(sites(next), sites(createGame("england", seed)), `seed ${seed}`);
+      assert.ok(next.islands.every((i) => i.tiles.every((t) => !t.fog)));
+    }
+  });
+
+  it("move only when a building stands on the plot", () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const fresh = isle(createGame("england", seed), "kaneska").sites;
+      const old = legacy(seed);
+      const { x, y } = fresh.find((s) => s.id === "terraces")!;
+      const hut = { id: "hut", type: "hut" as const, x, y, filled: 0, idle: false, satisfied: true };
+      isle(old, "kaneska").buildings.push(hut);
+      const [causeway, terraces] = isle(migrate(old), "kaneska").sites;
+      assert.deepEqual(causeway, fresh[0]);
+      assert.notDeepEqual([terraces.x, terraces.y], [x, y]);
+    }
+  });
+});
+
+describe("Supply ship caught at sea by a revolt", () => {
+  function inbound() {
+    const state = createGame("england", 1);
+    state.supply = { ...state.supply, phase: "inbound", days: 1, requisition: "tools" };
+    return state;
+  }
+
+  it("turns back instead of landing, and stays away while the revolt lasts", () => {
+    const state = inbound();
+    state.declared = true;
+    const next = tickDay(state);
+    assert.equal(next.supply.phase, "away");
+    assert.equal(next.supply.visits, 0);
+    assert.equal(isle(next).storage.tools, undefined);
+    assert.equal(next.log.filter((e) => /turns back/.test(e.text)).length, 1);
+    const later = run(next, INBOUND_DAYS + 1);
+    assert.deepEqual(later.supply, next.supply);
+    later.independent = true;
+    later.supply.days = 1;
+    assert.equal(tickDay(later).supply.phase, "inbound");
+  });
+
+  it("turns back the moment independence is declared", () => {
+    const state = inbound();
+    const hut = { id: "hut", type: "hut" as const, x: 4, y: 4, idle: false, satisfied: true };
+    isle(state).buildings.push({ ...hut, filled: 16 });
+    state.militia = 6;
+    state.liberty = 100_000;
+    const before = structuredClone(state);
+    useGame.setState(state);
+    assert.equal(useGame.getState().declare(), null);
+    assert.equal(useGame.getState().supply.phase, "away");
+    assert.deepEqual(state.supply, before.supply);
+    assert.deepEqual(state.log, before.log);
+  });
+
+  it("still lands for a free republic", () => {
+    const state = inbound();
+    state.declared = true;
+    state.independent = true;
+    assert.equal(tickDay(state).supply.phase, "docked");
+  });
+});
+
+describe("Accords once trust is gone", () => {
+  function sworn(relation: number) {
+    const state = createGame("england", 1);
+    const kaneska = isle(state, "kaneska");
+    kaneska.discovered = true;
+    const native = kaneska.native!;
+    Object.assign(native, { relation, accords: ["passage", "barter"], lastBarterDay: -20 });
+    state.ships[0].location = "kaneska";
+    return { state, native };
+  }
+
+  it("end as soon as a hearth is sold, with Safe Passage", () => {
+    const { state, native } = sworn(42);
+    isle(state, "kaneska").sites[0].found = 1;
+    assert.equal(planParty(state, "kaneska", "inland").guided, true);
+    settleSite(state, isle(state, "kaneska").sites[0].id, "taken");
+    assert.equal(native.relation, 24);
+    assert.deepEqual(native.accords, []);
+    const plan = planParty(state, "kaneska", "inland");
+    assert.equal(plan.guided, false);
+    assert.equal(plan.trespass, true);
+  });
+
+  it("end with a broken pledge, before the canoes land", () => {
+    const { state, native } = sworn(40);
+    native.accords.push("grounds");
+    const camp = { id: "camp", type: "lumber" as const, filled: 0, idle: true, satisfied: true };
+    isle(state, "kaneska").buildings.push({ ...camp, x: native.x + 1, y: native.y });
+    const next = tickDay(state);
+    assert.equal(isle(next, "kaneska").native!.relation, 24);
+    assert.deepEqual(isle(next, "kaneska").native!.accords, []);
+    assert.equal(isle(next).storage.furs, undefined);
+  });
+
+  it("end when a party trespasses", () => {
+    const { state, native } = sworn(30);
+    native.accords = ["barter"];
+    state.gold = LANDING_GOLD;
+    assert.equal(sendParty(state, "kaneska", "inland"), null);
+    assert.deepEqual(native.accords, []);
+  });
+
+  it("end with a raid that breaks your line", () => {
+    const { state, native } = sworn(60);
+    state.war = makeWar("native", 10_000, 0, "kaneska");
+    concludeWar(state);
+    assert.equal(native.relation, 12);
+    assert.deepEqual(native.accords, []);
+  });
+
+  it("hold at exactly 25", () => {
+    const { state, native } = sworn(43);
+    isle(state, "kaneska").sites[0].found = 1;
+    settleSite(state, isle(state, "kaneska").sites[0].id, "taken");
+    assert.equal(native.relation, 25);
+    assert.deepEqual(native.accords, ["passage", "barter"]);
+  });
+});

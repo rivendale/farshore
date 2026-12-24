@@ -1,8 +1,8 @@
 import { BASE_PRICES, NATIONS, addStock, payStock } from "@/game/data/catalog";
 import { makeColonist, refreshPeople } from "@/game/data/people";
 import { uid } from "@/game/sim/rng";
-import { layFog, layHearths } from "@/game/sim/hearths";
-import { tickAccords } from "@/game/sim/accords";
+import { fillHearths, layFog } from "@/game/sim/hearths";
+import { fillAccords, tickAccords } from "@/game/sim/accords";
 import { fillWar, landHost, makeWar } from "@/game/sim/war";
 import { rivalHost } from "@/game/sim/combat";
 import type {
@@ -79,7 +79,7 @@ function fillNative(n: NativeState, island: Island): NativeState {
   if (next.taught == null) next.taught = false;
   if (next.mapGiven == null) next.mapGiven = false;
   if (next.lastRaidDay == null) next.lastRaidDay = -40;
-  next.accords = Array.isArray(next.accords) ? [...next.accords] : [];
+  next.accords = fillAccords(next.accords, next.relation);
   if (next.lastBarterDay == null) next.lastBarterDay = 0;
   if (next.vein === undefined) {
     const cand = island.tiles.filter(
@@ -313,15 +313,12 @@ export function migrateWorld(state: GameState): GameState {
         native: i.native ? fillNative(i.native, i) : null,
         buildings: i.buildings.map((b) => ({ ...b })),
         tiles: i.tiles.map((t) => ({ ...t })),
-        sites: Array.isArray(i.sites) ? i.sites : [],
         orders: Array.isArray(i.orders) ? i.orders : [],
       };
       // Saves from before the expeditions: shores already found stay charted, the rest
       // get their fog, and every island gets the hearths a new game would have.
-      if (!isle.sites.length) {
-        if (!isle.discovered) layFog(isle);
-        layHearths(isle, state.seed + index * 131);
-      }
+      if (!isle.discovered) layFog(isle);
+      isle.sites = fillHearths(isle, i.sites, state.seed + index * 131);
       return isle;
     }),
     rival: state.rival

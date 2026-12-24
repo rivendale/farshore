@@ -133,9 +133,22 @@ function landPacket(state: GameState) {
   );
 }
 
+function sendPacketAway(state: GameState) {
+  state.supply.phase = "away";
+  state.supply.days = 28 - 3 * charterRank(state);
+  state.supply.request = null;
+}
+
+/** The King does not provision a colony in open revolt. A ship still at sea turns back. */
+export function recallPacket(state: GameState) {
+  if (!state.declared || state.independent || state.supply.phase !== "inbound") return;
+  sendPacketAway(state);
+  pushLog(state, `News of the revolt reaches the ${packetName(state)}. The sail turns back.`, "warn");
+}
+
 export function tickSupply(state: GameState) {
   const supply = state.supply;
-  // The King does not provision a colony in open revolt.
+  recallPacket(state);
   if (state.declared && !state.independent && supply.phase === "away") return;
   supply.days -= 1;
   if (supply.days > 0) return;
@@ -152,9 +165,7 @@ export function tickSupply(state: GameState) {
     supply.days = DOCKED_DAYS;
     landPacket(state);
   } else {
-    supply.phase = "away";
-    supply.days = 28 - 3 * charterRank(state);
-    supply.request = null;
+    sendPacketAway(state);
   }
 }
 

@@ -144,8 +144,8 @@ export function sendParty(
   });
   if (leader) Object.assign(leader, { away: true, jobId: null, locked: true });
   if (plan.trespass && isle.native) {
-    shiftTrust(isle.native, -TRESPASS);
     pushLog(state, `Your party marches unasked. The ${isle.native.name} take note.`, "warn");
+    shiftTrust(state, isle.native, -TRESPASS);
   } else {
     const who = leader?.name ?? state.ships.find((s) => s.id === plan.shipId)?.name ?? "A crew";
     pushLog(
@@ -214,6 +214,25 @@ function comeHome(state: GameState, party: Party) {
   return leader;
 }
 
+/** Drop saved parties no island can finish, and bring home any leader left without one. */
+export function fillParties(state: GameState) {
+  const raw: (Party | null)[] = Array.isArray(state.parties) ? state.parties : [];
+  state.parties = raw.filter(
+    (p): p is Party =>
+      Boolean(p) &&
+      state.islands.some((i) => i.id === p!.islandId) &&
+      Object.hasOwn(PARTY_DAYS, p!.kind) &&
+      Number.isFinite(p!.days) &&
+      Number.isFinite(p!.total) &&
+      p!.total > 0,
+  );
+  for (const c of state.colonists) {
+    if (!c.away || state.parties.some((p) => p.leaderId === c.id)) continue;
+    delete c.away;
+    c.locked = false;
+  }
+}
+
 function finishParty(state: GameState, party: Party) {
   const isle = state.islands.find((i) => i.id === party.islandId)!;
   const leader = comeHome(state, party);
@@ -264,16 +283,16 @@ export function settleSite(state: GameState, siteId: SiteId, fate: "honored" | "
   if (site.fate) return "That is already decided.";
   const def = HEARTHS[siteId];
   site.fate = fate;
-  for (const other of state.islands) {
-    if (!other.native) continue;
-    const near = other.id === isle.id;
-    shiftTrust(other.native, fate === "honored" ? (near ? 10 : 3) : near ? -18 : -4);
-  }
   if (fate === "taken") {
     state.gold += def.gold;
     pushLog(state, `The relics of ${def.name} are crated and sold. +${def.gold}g.`, "warn");
   } else {
     pushLog(state, `${def.name} is drawn, described, and left standing.`, "good");
+  }
+  for (const other of state.islands) {
+    if (!other.native) continue;
+    const near = other.id === isle.id;
+    shiftTrust(state, other.native, fate === "honored" ? (near ? 10 : 3) : near ? -18 : -4);
   }
   if (state.islands.every((i) => i.sites.every((s) => s.fate))) {
     state.gold += ATLAS_GOLD;

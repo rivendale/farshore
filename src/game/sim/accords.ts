@@ -39,8 +39,22 @@ function pushLog(state: GameState, text: string, tone: GameState["log"][0]["tone
   state.log = state.log.slice(0, 40);
 }
 
-export function shiftTrust(native: NativeState, points: number) {
+/** Set every accord aside once trust is gone. Call it wherever trust can fall. */
+export function upholdAccords(state: GameState, native: NativeState) {
+  if (!native.accords.length || native.relation >= BROKEN_TRUST) return;
+  native.accords = [];
+  pushLog(state, `The ${native.name} set your accords aside. Trust is gone.`, "bad");
+}
+
+export function shiftTrust(state: GameState, native: NativeState, points: number) {
   native.relation = Math.max(0, Math.min(100, native.relation + points));
+  upholdAccords(state, native);
+}
+
+/** The accords a save may keep: known ones, once each, and none where trust is gone. */
+export function fillAccords(raw: unknown, relation: number): AccordId[] {
+  if (!Array.isArray(raw) || relation < BROKEN_TRUST) return [];
+  return [...new Set(raw)].filter((id) => ACCORD_IDS.includes(id));
 }
 
 /** Why this accord cannot be signed today, or null when it can. */
@@ -61,22 +75,17 @@ export function signAccord(state: GameState, islandId: IslandId, id: AccordId, c
   state.gold -= ACCORDS[id].gold;
   native.accords.push(id);
   if (id === "barter") native.lastBarterDay = state.day;
-  shiftTrust(native, 4);
+  shiftTrust(state, native, 4);
   pushLog(state, `${ACCORDS[id].name} sworn with the ${native.name}.`, "good");
   return null;
 }
 
 export function tickAccords(state: GameState, isle: Island, native: NativeState, chops: number) {
-  if (!native.accords.length) return;
-  if (native.relation < BROKEN_TRUST) {
-    native.accords = [];
-    pushLog(state, `The ${native.name} set your accords aside. Trust is gone.`, "bad");
-    return;
-  }
+  upholdAccords(state, native);
   if (chops && native.accords.includes("grounds")) {
     native.accords = native.accords.filter((id) => id !== "grounds");
-    shiftTrust(native, -15);
     pushLog(state, `Axes by the village. The ${native.name} call your pledge broken.`, "bad");
+    shiftTrust(state, native, -15);
   }
   if (native.accords.includes("barter") && state.day - native.lastBarterDay >= BARTER_DAYS) {
     native.lastBarterDay = state.day;

@@ -1,6 +1,6 @@
 import { isCoastTile } from "@/game/data/catalog";
 import { mulberry32 } from "@/game/sim/rng";
-import type { Island, IslandId, PartyKind, SiteId, Tile } from "@/game/types";
+import type { Island, IslandId, PartyKind, Site, SiteId, Tile } from "@/game/types";
 
 /**
  * The Seven Hearths: what is left of an older island people. Four stand inland and
@@ -83,7 +83,11 @@ export function layFog(island: Island) {
   }
 }
 
-/** Place this island's hearths. Its own dice, so the terrain a seed gives never changes. */
+/**
+ * Place this island's hearths. Its own dice, so the terrain a seed gives never changes.
+ * A building only moves a hearth that would lie under it: older saves otherwise get the
+ * same plots as a new game, which has no buildings yet.
+ */
 export function layHearths(island: Island, seed: number) {
   const rng = mulberry32(seed ^ 0x5ea7ed);
   island.sites = [];
@@ -94,14 +98,43 @@ export function layHearths(island: Island, seed: number) {
       (t) =>
         t.terrain !== "water" &&
         !(island.native?.x === t.x && island.native.y === t.y) &&
-        !island.buildings.some((b) => b.x === t.x && b.y === t.y) &&
         !island.sites.some((s) => s.x === t.x && s.y === t.y),
     );
     const coast = (t: Tile) => isCoastTile(island, t.x, t.y);
     const fits = free.filter((t) => (def.kind === "coast" ? coast(t) : !coast(t)));
     const hidden = fits.filter((t) => t.fog);
     const pool = hidden.length ? hidden : fits.length ? fits : free.length ? free : island.tiles;
-    const spot = pool[Math.floor(rng() * pool.length)];
+    const roll = rng();
+    const built = (t: Tile) => island.buildings.some((b) => b.x === t.x && b.y === t.y);
+    let spot = pool[Math.floor(roll * pool.length)];
+    if (built(spot)) {
+      const open = [pool, fits, free].map((p) => p.filter((t) => !built(t))).find((p) => p.length);
+      if (open) spot = open[Math.floor(roll * open.length)];
+    }
     island.sites.push({ id, x: spot.x, y: spot.y, found: null, fate: null });
   }
+}
+
+/**
+ * The hearths a saved island should have. They are placed under a new game's fog, whatever
+ * is charted by now, and then the save's own record of each is laid over them. Entries that
+ * belong to no hearth on this island are dropped.
+ */
+export function fillHearths(island: Island, raw: unknown, seed: number): Site[] {
+  const chart: Island = { ...island, tiles: island.tiles.map((t) => ({ ...t })) };
+  if (island.id !== "haven") layFog(chart);
+  layHearths(chart, seed);
+  const saved: (Partial<Site> | null)[] = Array.isArray(raw) ? raw : [];
+  return chart.sites.map((site) => {
+    const own = saved.find((s) => s?.id === site.id);
+    if (!own) return site;
+    const placed = island.tiles.some((t) => t.x === own.x && t.y === own.y);
+    return {
+      id: site.id,
+      x: placed ? own.x! : site.x,
+      y: placed ? own.y! : site.y,
+      found: Number.isFinite(own.found) ? own.found! : null,
+      fate: own.fate === "honored" || own.fate === "taken" ? own.fate : null,
+    };
+  });
 }

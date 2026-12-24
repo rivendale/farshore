@@ -29,7 +29,7 @@ import { clearSave, loadSave, setSavePersistence, writeSave } from "@/game/persi
 import { signAccord } from "@/game/sim/accords";
 import { partyOfShip, sendParty, settleSite } from "@/game/sim/parties";
 import { uid } from "@/game/sim/rng";
-import { fillRequest } from "@/game/sim/supply";
+import { fillRequest, recallPacket } from "@/game/sim/supply";
 import { catchUp, cloneState, tickDay } from "@/game/sim/tick";
 import { adjacentChop } from "@/game/sim/world";
 import type {
@@ -989,7 +989,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
     if (state.militia < 6) return "Raise a militia before you defy the King.";
     const colonies = state.islands.filter((i) => i.owned).length;
     const next: GameState = {
-      ...state,
+      ...cloneState(state),
       declared: true,
       war: makeWar(
         "revolution",
@@ -998,6 +998,7 @@ export const useGame = create<GameState & Actions>()((set, get) => ({
         "haven",
       ),
     };
+    recallPacket(next);
     notify(next, "Independence is declared. The royal expedition is coming.", "warn");
     set(next);
     scheduleSave(next);
