@@ -137,7 +137,7 @@ export function residentsOn(state: GameState, buildingId: string) {
 }
 
 export function joblessOn(state: GameState, islandId: IslandId) {
-  return state.colonists.filter((c) => c.islandId === islandId && c.homeId && !c.jobId);
+  return state.colonists.filter((c) => c.islandId === islandId && c.homeId && !c.jobId && !c.away);
 }
 
 export function idleHands(state: GameState, islandId: IslandId) {

@@ -1,4 +1,5 @@
 import { BUILDING_BY_ID, addStock, isCoastTile } from "@/game/data/catalog";
+import { upholdAccords } from "@/game/sim/accords";
 import { resolveBattle } from "@/game/sim/combat";
 import { uid } from "@/game/sim/rng";
 import type { GameState, Island, IslandId, WarKind, WarState } from "@/game/types";
@@ -243,7 +244,10 @@ export function concludeWar(state: GameState) {
       } else {
         pushLog(state, "The raid bloodies the beach. Bells fall quiet.", "bad");
       }
-      if (isle?.native) isle.native.relation = Math.min(isle.native.relation, 12);
+      if (isle?.native) {
+        isle.native.relation = Math.min(isle.native.relation, 12);
+        upholdAccords(state, isle.native);
+      }
     } else if (war.kind === "campaign") {
       if (state.rival) state.rival.liberty += 8;
       pushLog(

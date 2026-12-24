@@ -4,8 +4,10 @@ import { GoodIcon } from "@/components/game/GoodIcon";
 import { panKeys, panStep } from "@/game/navigation";
 import { useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
-import type { BuildingId, GoodId, ProdStatus, ProfessionId } from "@/game/types";
-import { AlertTriangle, PackageX, Pause, Users } from "lucide-react";
+import type { BuildingId, GoodId, ProdStatus, ProfessionId, Site } from "@/game/types";
+import { partyCamp, partyOn } from "@/game/sim/parties";
+import { packetPort } from "@/game/sim/supply";
+import { AlertTriangle, LocateFixed, Minus, PackageX, Pause, Plus, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 
@@ -35,6 +37,9 @@ const MIN_TILE_PX = 56;
 const SPRITE = TW * 0.94;
 /** Screen space the fortune bar covers at the foot of this view, px. */
 const OVERLAY_BOTTOM = 68;
+/** The right-hand sheet and the left-hand zoom buttons on a wide screen, px. */
+const SIDE_PANEL = 368;
+const ZOOM_RAIL = 60;
 
 function iso(x: number, y: number, n: number) {
   return { cx: PAD + ((x - y + (n - 1)) * TW) / 2 + TW / 2, cy: PAD_TOP + ((x + y) * TH) / 2 + TH / 2 };
@@ -254,6 +259,10 @@ export function IslandView() {
   const colonists = useGame((s) => s.colonists);
   const ships = useGame((s) => s.ships);
   const speed = useGame((s) => s.speed);
+  const party = useGame((s) => partyOn(s, s.selectedIslandId));
+  const packetHere = useGame(
+    (s) => s.supply.phase === "docked" && packetPort(s).id === s.selectedIslandId,
+  );
   const hudHeight = useUiLayout((s) => s.hudHeight);
   const hudHeightRef = useRef(hudHeight);
   hudHeightRef.current = hudHeight;
@@ -329,7 +338,10 @@ export function IslandView() {
     // Never shrink a tile below a tappable size: a narrow phone pans the island instead.
     const z = Math.max(fitZ, MIN_TILE_PX / TW);
     lastSizeRef.current = { w, h: el.clientHeight };
-    setCam({ x: (w - bw * z) / 2 - landBox.x0 * z, y: top + (h - bh * z) / 2 - landBox.y0 * z, z });
+    // A wide screen opens its sheets on the right: lean the island clear of that panel.
+    const panel = window.matchMedia("(min-width: 1024px)").matches ? SIDE_PANEL : 0;
+    const left = Math.min((w - bw * z) / 2, Math.max(ZOOM_RAIL, w - panel - bw * z));
+    setCam({ x: (panel ? left : (w - bw * z) / 2) - landBox.x0 * z, y: top + (h - bh * z) / 2 - landBox.y0 * z, z });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world.width, world.height, landBox.x0, landBox.y0, landBox.x1, landBox.y1]);
 
@@ -352,6 +364,20 @@ export function IslandView() {
   useEffect(() => {
     if (!userMovedRef.current) fit();
   }, [fit, hudHeight]);
+
+  /** Zoom about a point of the view, its middle unless told otherwise. */
+  const zoomBy = useCallback((factor: number, mx?: number, my?: number) => {
+    const el = wrapRef.current;
+    if (!el) return;
+    userMovedRef.current = true;
+    const px = mx ?? el.clientWidth / 2;
+    const py = my ?? el.clientHeight / 2;
+    setCam((c) => {
+      const z = Math.min(1.8, Math.max((MIN_TILE_PX / TW) * 0.8, c.z * factor));
+      const k = z / c.z;
+      return { x: px - (px - c.x) * k, y: py - (py - c.y) * k, z };
+    });
+  }, []);
 
   useEffect(() => {
     const held = new Set<string>();
@@ -392,6 +418,11 @@ export function IslandView() {
         fit();
         return;
       }
+      if (key === "+" || key === "=" || key === "-") {
+        event.preventDefault();
+        zoomBy(key === "-" ? 0.86 : 1.16);
+        return;
+      }
       if (key === "p") {
         if (!event.repeat) state.setSpeed(state.speed ? 0 : 1);
         return;
@@ -423,7 +454,12 @@ export function IslandView() {
       window.removeEventListener("blur", reset);
       document.removeEventListener("visibilitychange", reset);
     };
-  }, [fit, island.id]);
+  }, [fit, zoomBy, island.id]);
+
+  const recenter = () => {
+    userMovedRef.current = false;
+    fit();
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (!e.isPrimary || e.button !== 0) return;
@@ -482,7 +518,7 @@ export function IslandView() {
       const village = island.native && island.native.x === tt.x && island.native.y === tt.y;
       const props = bb ? [standing(ART[bb.type], cx, cy, SPRITE)]
         : village ? [standing(ART.village, cx, cy, SPRITE)]
-        : terrainProps(tt, cx, cy);
+        : tt.fog ? [] : terrainProps(tt, cx, cy);
       if (props.length) stands.push({ x: tt.x, y: tt.y, props });
     }
     stands.sort((p, q) => q.x + q.y - (p.x + p.y));
@@ -529,16 +565,22 @@ export function IslandView() {
 
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
-    const el = wrapRef.current;
-    if (!el) return;
-    userMovedRef.current = true;
-    const rect = el.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-    const nextZ = Math.min(1.8, Math.max(MIN_TILE_PX / TW * 0.8, cam.z * (e.deltaY > 0 ? 0.92 : 1.08)));
-    const k = nextZ / cam.z;
-    setCam({ x: mx - (mx - cam.x) * k, y: my - (my - cam.y) * k, z: nextZ });
+    const rect = e.currentTarget.getBoundingClientRect();
+    zoomBy(e.deltaY > 0 ? 0.92 : 1.08, e.clientX - rect.left, e.clientY - rect.top);
   };
+
+  const camp = party ? partyCamp(island, party) : null;
+  // The packet lies on the water beside the dock, or off the beach while there is none.
+  const packetTile = (() => {
+    if (!packetHere) return null;
+    const isWater = (x: number, y: number) =>
+      (island.tiles.find((t) => t.x === x && t.y === y)?.terrain ?? "water") === "water";
+    const dock = island.buildings.find((b) => b.type === "dock");
+    const shore = dock ?? island.tiles.filter((t) => t.terrain === "sand").at(-1);
+    if (!shore) return null;
+    const [dx, dy] = [[1, 0], [0, 1], [0, -1], [-1, 0]].find(([ax, ay]) => isWater(shore.x + ax, shore.y + ay)) ?? [1, 0];
+    return { x: shore.x + dx, y: shore.y + dy };
+  })();
 
   const onTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
@@ -619,6 +661,8 @@ export function IslandView() {
           const bStatus: ProdStatus | null = b ? effectiveProdStatus(b) : null;
           const prodOk = bStatus === "working";
           const made = b && prodOk ? primaryGood(b.type) : null;
+          const wants = b && !b.satisfied && b.filled > 0 ? unmetNeed(b.type, island.storage) : null;
+          const site = t.fog ? null : island.sites.find((s) => s.found && s.x === t.x && s.y === t.y);
           const docked =
             b?.type === "dock" &&
             ships.some((s) => s.location === island.id && s.mission === "idle");
@@ -644,7 +688,7 @@ export function IslandView() {
                   <polygon points={`${TW / 2},3 ${TW - 4},${TH / 2} ${TW / 2},${TH - 3} 4,${TH / 2}`} fill="color-mix(in oklab, var(--color-primary) 18%, transparent)" stroke="var(--color-primary)" strokeWidth="3" />
                 </svg>
               ) : null}
-              {!b && !native
+              {!b && !native && !t.fog
                 ? terrainProps(t, cx, cy).map((pr, i) => (
                     <span key={i}>
                       <span
@@ -664,6 +708,12 @@ export function IslandView() {
                   <img src={ART.village} alt="" draggable={false} className="absolute max-w-none object-contain drop-shadow-sm" style={box(SPRITE)} />
                 </>
               ) : null}
+              {t.fog ? (
+                <span
+                  className="fog-bank"
+                  style={{ left: cx - TW * 0.98, top: cy - TH * 1.12, width: TW * 1.96, height: TH * 2, animationDelay: `-${delay}` }}
+                />
+              ) : null}
               {b ? (
                 <>
                   <span
@@ -679,6 +729,8 @@ export function IslandView() {
                   />
                   {bStatus && bStatus !== "working" ? (
                     <StatusBadge status={bStatus} left={cx + TW * 0.22} top={cy - SPRITE * 0.74} />
+                  ) : wants ? (
+                    <WantBubble good={wants} left={cx + TW * 0.2} top={cy - SPRITE * 0.8} />
                   ) : faction === "tory" ? (
                     <span className="absolute size-3 rounded-full bg-bad ring-2 ring-bg/60" style={{ left: cx + TW * 0.28, top: cy - SPRITE * 0.7 }} />
                   ) : faction === "patriot" ? (
@@ -733,6 +785,10 @@ export function IslandView() {
                   ) : null}
                 </>
               ) : null}
+              {site ? <HearthMark fate={site.fate} left={cx - 22} top={cy - (b ? SPRITE * 0.95 : 38)} /> : null}
+              {party && camp?.x === t.x && camp.y === t.y ? (
+                <PartyMark days={party.days} done={(party.total - party.days) / party.total} left={cx - 26} top={cy - 58} />
+              ) : null}
               {landing ? (
                 <div
                   className="absolute flex flex-col items-center justify-center rounded-full bg-bad/90 text-fg shadow-[var(--shadow-panel)]"
@@ -745,8 +801,17 @@ export function IslandView() {
             </div>
           );
         })}
+        {packetTile ? <PacketShip {...iso(packetTile.x, packetTile.y, world.n)} layer={10 + packetTile.x + packetTile.y} live={live} /> : null}
       </div>
       <div className="island-vignette" />
+      <div
+        className="absolute left-3 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-1.5 md:flex short-landscape:hidden"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <MapButton label="Zoom in" onClick={() => zoomBy(1.16)}><Plus className="size-5" /></MapButton>
+        <MapButton label="Zoom out" onClick={() => zoomBy(0.86)}><Minus className="size-5" /></MapButton>
+        <MapButton label="Center the island" onClick={recenter}><LocateFixed className="size-5" /></MapButton>
+      </div>
       {!island.owned ? (
         <div className="pointer-events-none absolute left-1/2 top-4 z-10 w-[min(90%,20rem)] -translate-x-1/2 rounded-[var(--radius-md)] border border-border bg-bg/80 px-3 py-2 text-center text-sm text-fg backdrop-blur-sm">
           {rival?.claimed && rival.islandId === island.id
@@ -764,6 +829,85 @@ export function IslandView() {
 
 export function BuildingCaption({ type }: { type: keyof typeof BUILDING_BY_ID }) {
   return BUILDING_BY_ID[type].name;
+}
+
+/** The first comfort a household is going without. */
+function unmetNeed(type: BuildingId, stores: Partial<Record<GoodId, number>>): GoodId | null {
+  const { needs } = BUILDING_BY_ID[type];
+  return (needs.find((n) => (stores[n.good] ?? 0) < n.amount) ?? needs[0])?.good ?? null;
+}
+
+/** What a household is calling for, over its roof. */
+function WantBubble({ good, left, top }: { good: GoodId; left: number; top: number }) {
+  return (
+    <span
+      className="absolute flex size-8 items-center justify-center rounded-full rounded-bl-none border-2 border-warn bg-fg shadow-sm"
+      style={{ left, top }}
+    >
+      <GoodIcon id={good} className="size-5" />
+    </span>
+  );
+}
+
+/** A ring of stones: lit when left standing, bare once sold, calling while undecided. */
+function HearthMark({ fate, left, top }: { fate: Site["fate"]; left: number; top: number }) {
+  return (
+    <svg className={`absolute ${fate ? "" : "beckon"}`} style={{ left, top }} width="44" height="52" viewBox="0 0 44 52" aria-hidden="true">
+      {fate === "taken" ? null : (
+        <>
+          <ellipse cx="22" cy="34" rx="20" ry="16" fill="#ffcf7a" opacity="0.35" />
+          <path d="M22 8c7 9 9 13 9 19a9 9 0 0 1-18 0c0-4 2-6 4-9 1 3 2 4 3 4 2-4 1-9 2-14Z" fill="#f08a34" stroke="#3a2413" strokeWidth="2" />
+          <path d="M22 21c3 4 4 6 4 8a4 4 0 0 1-8 0c0-3 3-4 4-8Z" fill="#ffe39a" />
+        </>
+      )}
+      {[[7, 38], [14, 43], [22, 45], [30, 43], [37, 38]].map(([x, y]) => (
+        <ellipse key={x} cx={x} cy={y} rx="5.5" ry="4.5" fill="#8d887c" stroke="#2c2a25" strokeWidth="1.6" />
+      ))}
+    </svg>
+  );
+}
+
+/** The party's tent and pennant on the plot they reached today. */
+function PartyMark({ days, done, left, top }: { days: number; done: number; left: number; top: number }) {
+  return (
+    <svg className="absolute" style={{ left, top }} width="60" height="66" viewBox="0 0 60 66" aria-hidden="true">
+      <ellipse cx="26" cy="58" rx="24" ry="6" fill="#08100c" opacity="0.4" />
+      <path d="M26 24 48 58H4Z" fill="#e8dcc0" stroke="#3a2d1c" strokeWidth="2" strokeLinejoin="round" />
+      <path d="M26 24 33 58H19Z" fill="#6e5638" />
+      <path d="M26 26V3" stroke="#3a2d1c" strokeWidth="2.5" strokeLinecap="round" />
+      <path d="M27 2h30l-5 9 5 9H27Z" fill="#b45c4e" stroke="#3a1d17" strokeWidth="1.5" />
+      <text x="39" y="16" textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff6e4">{days}d</text>
+      <rect x="4" y="61" width="44" height="4" rx="2" fill="#0c1210" />
+      <rect x="4" y="61" width={44 * done} height="4" rx="2" fill="#c4a56a" />
+    </svg>
+  );
+}
+
+function PacketShip({ cx, cy, layer, live }: { cx: number; cy: number; layer: number; live: boolean }) {
+  const size = TW * 1.15;
+  return (
+    <img
+      src={ART.ship}
+      alt=""
+      draggable={false}
+      className={`pointer-events-none absolute max-w-none object-contain drop-shadow-sm ${live ? "sloop-bob" : ""}`}
+      style={{ left: cx - size / 2, top: cy + TH * 0.45 - size, width: size, height: size, zIndex: layer }}
+    />
+  );
+}
+
+function MapButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="flex size-11 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-bg/88 text-fg"
+    >
+      {children}
+    </button>
+  );
 }
 
 function StatusBadge({ status, left, top }: { status: ProdStatus; left: number; top: number }) {

@@ -3,6 +3,8 @@ import { GOODS, libertyPercent, totalPop, totalStock } from "@/game/data/catalog
 import { islandBlocker, type Blocker } from "@/game/data/chains";
 import { idleHands } from "@/game/data/people";
 import { voyageIndicator } from "@/game/navigation";
+import { happiness } from "@/game/sim/edicts";
+import { packetPort } from "@/game/sim/supply";
 import { sfx } from "@/game/sfx";
 import { useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
@@ -18,6 +20,7 @@ import {
   Package,
   Pause,
   Play,
+  Ship,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -66,6 +69,8 @@ export function HUD() {
   const pop = totalPop(state);
   const pct = libertyPercent(state);
   const idle = idleHands(state, island.id);
+  const mood = happiness(state);
+  const packet = state.supply.phase === "away" ? null : state.supply;
   const food = island.storage.food ?? 0;
   const lumber = island.storage.lumber ?? 0;
   const planks = island.storage.planks ?? 0;
@@ -110,7 +115,7 @@ export function HUD() {
 
   const sideClear =
     view === "island" && state.sheet !== "none" && state.sheet !== "orders"
-      ? "short-landscape:ml-0 short-landscape:mr-[calc(var(--side-panel-w)+var(--side-panel-right)+0.5rem)] short-landscape:max-w-none"
+      ? "side-panel:ml-0 side-panel:mr-[calc(var(--side-panel-w)+var(--side-panel-right)+0.5rem)] side-panel:max-w-none"
       : "";
 
   const handleBlocker = (b: Blocker) => {
@@ -135,14 +140,24 @@ export function HUD() {
     }
   };
 
+  /** To the dock she lies at, or to the ledger while there is none. */
+  const showPacket = () => {
+    const port = packetPort(state);
+    const dock = port.buildings.find((b) => b.type === "dock");
+    if (!dock) return setView("crown");
+    useGame.setState({ selectedIslandId: port.id });
+    setView("island");
+    selectTile(dock.x, dock.y);
+  };
+
   return (
     <>
       <header ref={headerRef} className="safe-t pointer-events-none absolute inset-x-0 top-0 z-30 px-2.5 pt-2">
         <div
           ref={barRef}
-          className="pointer-events-auto mx-auto flex max-w-lg flex-col gap-1.5 rounded-[var(--radius-lg)] border border-border bg-bg/90 px-2.5 py-2 backdrop-blur-sm"
+          className="pointer-events-auto mx-auto flex max-w-lg flex-col gap-1.5 rounded-[var(--radius-lg)] side-panel:max-w-4xl side-panel:flex-row-reverse side-panel:items-center side-panel:justify-between lg:gap-4 border border-border bg-bg/90 px-2.5 py-2 backdrop-blur-sm"
         >
-          <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center justify-between gap-2 lg:gap-4">
             <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 overflow-hidden">
               <Chip icon="gold" value={gold} />
               <Chip icon="food" value={food} />
@@ -165,7 +180,7 @@ export function HUD() {
             </button>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 side-panel:flex-1 side-panel:flex-nowrap">
             <div className="min-w-0 flex-[1_1_11rem] rounded-[var(--radius-sm)] border border-border/70 bg-surface/75 px-2.5 py-1.5 text-fg">
               <div className="truncate text-xs font-medium leading-tight tabular">
                 Day {day} · {island.name}
@@ -176,6 +191,9 @@ export function HUD() {
                 </span>
                 <span className="shrink-0">{pop} pop</span>
                 <span className="shrink-0">{pct}% free</span>
+                {mood !== 50 ? (
+                  <span className={`shrink-0 ${mood < 40 ? "text-warn" : ""}`}>morale {mood}</span>
+                ) : null}
                 {idle ? <span className="shrink-0 text-warn">{idle} idle</span> : null}
               </div>
             </div>
@@ -234,6 +252,21 @@ export function HUD() {
           </div>
         ) : null}
 
+        {packet && !war && (view === "island" || view === "hold") ? (
+          <div className={`mx-auto mt-1.5 flex max-w-lg justify-center ${sideClear}`}>
+            <button
+              type="button"
+              className={`pointer-events-auto flex min-h-[44px] items-center gap-2 rounded-full border bg-bg/92 px-4 text-xs font-medium text-fg shadow-[var(--shadow-panel)] backdrop-blur-sm ${packet.phase === "docked" ? "border-good/80" : "border-border-strong"}`}
+              onClick={showPacket}
+            >
+              <Ship className="size-4 text-warn" />
+              {packet.phase === "docked"
+                ? `Supply ship in port · ${packet.days}d${packet.request ? " · order waiting" : ""}`
+                : `Supply ship due in ${packet.days}d`}
+            </button>
+          </div>
+        ) : null}
+
         {war ? (
           <div className={`mx-auto mt-1.5 flex max-w-lg justify-center ${sideClear}`}>
             <button
@@ -255,7 +288,7 @@ export function HUD() {
         className="safe-b absolute inset-x-0 bottom-0 z-30 border-t border-border bg-bg/92 px-2 pt-1 backdrop-blur-sm"
       >
         <div className="mx-auto flex max-w-lg">
-          {NAV.map((n) => {
+          {NAV.map((n, i) => {
             const destination = n.id === "hold" ? route : null;
             const Icon = destination ? Compass : n.icon;
             const on = view === n.id;
@@ -265,6 +298,7 @@ export function HUD() {
                 aria-label={destination ? `Ship bound for ${destination.port} in ${destination.days} days` : undefined}
                 type="button"
                 onClick={() => setView(n.id)}
+                aria-keyshortcuts={String(i + 1)}
                 className={`flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] ${on ? "text-primary" : "text-muted"}`}
               >
                 {destination ? (

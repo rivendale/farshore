@@ -12,7 +12,7 @@ import { asset } from "@/lib/asset";
 
 export const DAY_SECONDS = 1.15;
 export const SAVE_KEY = "farshore.save.v1";
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 export const MAP_SIZE = 9;
 export const BASE_STORAGE_CAP = 120;
 
@@ -855,13 +855,6 @@ export const SMOKE_BUILDINGS = new Set([
   "school",
 ]);
 
-export const ISLAND_ART: Record<IslandId, string> = {
-  haven: asset("/game/islands/haven.jpg"),
-  kaneska: asset("/game/islands/kaneska.jpg"),
-  iron: asset("/game/islands/iron.jpg"),
-  cinder: asset("/game/islands/cinder.jpg"),
-};
-
 export function goodName(id: GoodId) {
   return GOODS.find((g) => g.id === id)?.name ?? id;
 }
@@ -950,7 +943,7 @@ export function isCoastTile(island: Island, x: number, y: number) {
 
 export function tileAllows(def: BuildingDef, island: Island, x: number, y: number) {
   const tile = island.tiles.find((t) => t.x === x && t.y === y);
-  if (!tile || tile.terrain === "water") return false;
+  if (!tile || tile.terrain === "water" || tile.fog) return false;
   if (island.native && island.native.x === x && island.native.y === y) return false;
   if (def.climate === "tropical" && island.climate !== "tropical") return false;
   if (def.terrain === "land") return true;

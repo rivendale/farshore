@@ -1,55 +1,43 @@
 import { LANDMARKS, prestige } from "@/game/sim/expeditions";
 import { Button } from "@/components/ui/button";
-import { ART, ISLAND_ART } from "@/game/data/catalog";
-import { uid } from "@/game/sim/rng";
+import { ART, islandPop, totalStock } from "@/game/data/catalog";
+import { islandBlocker } from "@/game/data/chains";
+import { partyOfShip, partyOn, unwalked } from "@/game/sim/parties";
+import { INBOUND_DAYS, packetPort } from "@/game/sim/supply";
+import { PORTS, chartFrame, chartSpot, type ChartFrame, type DestId } from "@/game/chart";
 import { voyageOrigin, voyageProgress } from "@/game/sim/routes";
-import { useGame } from "@/game/store";
+import { tellWhy, useGame } from "@/game/store";
 import { useUiLayout } from "@/game/ui-layout";
-import type { IslandId, Ship } from "@/game/types";
+import type { GameState, Island, IslandId, Ship } from "@/game/types";
 import { asset } from "@/lib/asset";
-import { ChevronDown, ChevronUp, Compass, Flag, Lock, Anchor } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Anchor, ChevronDown, ChevronUp, Compass } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-type DestId = IslandId | "europe";
-type Spot = { id: IslandId; top: number; left: number };
+const ISLES: IslandId[] = ["haven", "kaneska", "iron", "cinder"];
 
-const SPOTS: Spot[] = [
-  { id: "haven", top: 62, left: 26 },
-  { id: "kaneska", top: 36, left: 60 },
-  { id: "iron", top: 24, left: 24 },
-  { id: "cinder", top: 72, left: 68 },
-];
+const ISLE_KINDS = ["inland", "coast"] as const;
 
-const EUROPE = { top: 15, left: 82 };
-
-function spotCoords(id: DestId): { top: number; left: number } {
-  if (id === "europe") return EUROPE;
-  return SPOTS.find((s) => s.id === id) ?? { top: 50, left: 50 };
-}
-
-function toPx(p: { top: number; left: number }, w: number, h: number) {
-  return { x: (p.left / 100) * w, y: (p.top / 100) * h };
-}
+type Point = { x: number; y: number };
 
 /** Deterministic gentle curve control point for a lane between two chart points. */
-function laneControl(a: { x: number; y: number }, b: { x: number; y: number }) {
+function laneControl(a: Point, b: Point, south = false) {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy) || 1;
-  const bend = Math.min(42, len * 0.16);
+  const bend = south ? Math.min(100, len * 0.34) : Math.min(42, len * 0.16);
   // Consistent perpendicular arc curving slightly north/upward on the chart.
   const nx = -dy / len;
   const ny = dx / len;
-  const sign = ny <= 0 ? 1 : -1;
+  const sign = ny <= 0 !== south ? 1 : -1;
   return { x: mx + nx * bend * sign, y: my + ny * bend * sign };
 }
 
 function quadPoint(
-  a: { x: number; y: number },
-  c: { x: number; y: number },
-  b: { x: number; y: number },
+  a: Point,
+  c: Point,
+  b: Point,
   t: number,
 ) {
   const u = 1 - t;
@@ -60,9 +48,9 @@ function quadPoint(
 }
 
 function quadTangentDeg(
-  a: { x: number; y: number },
-  c: { x: number; y: number },
-  b: { x: number; y: number },
+  a: Point,
+  c: Point,
+  b: Point,
   t: number,
 ) {
   const dx = 2 * (1 - t) * (c.x - a.x) + 2 * t * (b.x - c.x);
@@ -70,18 +58,23 @@ function quadTangentDeg(
   return (Math.atan2(dy, dx) * 180) / Math.PI;
 }
 
-function shipCurvePosition(ship: Ship, w: number, h: number) {
-  if (ship.location !== "sea" || !ship.dest) {
-    const p = spotCoords(ship.location === "sea" ? "haven" : ship.location);
-    return { ...toPx(p, w, h), angle: 0, t: 0 };
-  }
-  const origin = toPx(spotCoords(voyageOrigin(ship)), w, h);
-  const dest = toPx(spotCoords(ship.dest), w, h);
-  const ctrl = laneControl(origin, dest);
-  const t = voyageProgress(ship);
-  const pos = quadPoint(origin, ctrl, dest, t);
-  const angle = quadTangentDeg(origin, ctrl, dest, t);
-  return { ...pos, angle, t, origin, ctrl, dest };
+/** A vessel under way: its lane, how far along it is, and which way its bow points. */
+type Passage = { from: DestId; to: DestId; t: number; south?: boolean };
+
+function onPassage(frame: ChartFrame, { from, to, t, south }: Passage) {
+  const a = chartSpot(frame, from);
+  const b = chartSpot(frame, to);
+  const c = laneControl(a, b, south);
+  const at = quadPoint(a, c, b, t);
+  // The first part of the curve, split at t: the water already behind her.
+  const mid = { x: a.x + (c.x - a.x) * t, y: a.y + (c.y - a.y) * t };
+  const wake = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${mid.x.toFixed(1)} ${mid.y.toFixed(1)} ${at.x.toFixed(1)} ${at.y.toFixed(1)}`;
+  return { at, wake, a, b, c, east: b.x > a.x };
+}
+
+function shipPassage(ship: Ship): Passage | null {
+  if (ship.location !== "sea" || !ship.dest) return null;
+  return { from: voyageOrigin(ship), to: ship.dest, t: voyageProgress(ship) };
 }
 
 export function WorldMap() {
@@ -100,6 +93,9 @@ export function WorldMap() {
   const rival = useGame((s) => s.rival);
   const militia = useGame((s) => s.militia);
   const war = useGame((s) => s.war);
+  const supply = useGame((s) => s.supply);
+  const portId = useGame((s) => packetPort(s).id);
+  const state = useGame();
   const hudHeight = useUiLayout((s) => s.hudHeight);
 
   const ship = ships.find((s) => s.id === selectedShipId) ?? ships[0];
@@ -130,14 +126,38 @@ export function WorldMap() {
   const activeDestIsle = destId === "europe" ? null : islands.find((i) => i.id === destId) ?? null;
 
   const { w, h } = chartSize;
-  const lanes: { from: DestId; to: DestId; active: boolean }[] = [
-    { from: "haven", to: "europe", active: destId === "europe" || ship?.dest === "europe" },
-    ...SPOTS.filter((s) => s.id !== "haven").map((s) => ({
-      from: "haven" as const,
-      to: s.id,
-      active: destId === s.id || ship?.dest === s.id,
-    })),
-  ];
+  const frame = chartFrame(w, h);
+  const spot = (id: DestId) => chartSpot(frame, id);
+  const lanes = PORTS.filter((to) => to !== "haven").map((to) => ({
+    from: "haven" as DestId,
+    to,
+    active: destId === to || ship?.dest === to,
+  }));
+  const rivalPassage: Passage | null =
+    rival?.claimed && rival.shipAt === "sea-out"
+      ? { from: rival.islandId, to: "europe", t: 1 - rival.shipEta / 8 }
+      : rival?.claimed && rival.shipAt === "sea-home"
+        ? { from: "europe", to: rival.islandId, t: 1 - rival.shipEta / 8 }
+        : null;
+  // One day short of each end, so she never sits on top of the port she left or makes, and on
+  // the southern side of the lane, so she never hides a ship of yours on the northern one.
+  const packetPassage: Passage | null =
+    supply.phase === "inbound"
+      ? { from: "europe", to: portId, t: (INBOUND_DAYS - supply.days + 1) / (INBOUND_DAYS + 2), south: true }
+      : null;
+
+  // Left and right walk the ports; the action itself stays on its button.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      setDestId((id) => PORTS[(PORTS.indexOf(id) + step + PORTS.length) % PORTS.length]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Group docked ships by harbor so multiple ships share one selectable fleet marker.
   const harborGroups = new Map<DestId, Ship[]>();
@@ -148,19 +168,6 @@ export function WorldMap() {
     list.push(s);
     harborGroups.set(key, list);
   }
-
-  const seaNotes = [
-    ...ships
-      .filter((s) => s.location === "europe" || s.location === "sea")
-      .map((s) =>
-        s.location === "europe" ? `${s.name} in Europe` : `${s.name} at sea · ${s.eta}d`,
-      ),
-    rival?.claimed && rival.shipAt === "europe"
-      ? `${rival.shipName} in Europe`
-      : rival?.claimed && (rival.shipAt === "sea-out" || rival.shipAt === "sea-home")
-        ? `${rival.shipName} at sea · ${rival.shipEta}d`
-        : null,
-  ].filter(Boolean);
 
   const pickDestination = (id: DestId) => {
     setDestId(id);
@@ -192,6 +199,15 @@ export function WorldMap() {
     note: string;
   } => {
     const shipAtSea = !ship || ship.mission !== "idle";
+    const ashore = ship ? partyOfShip(state, ship.id) : null;
+    if (ashore && ship && ship.location !== destId) {
+      return {
+        label: "Crew ashore",
+        disabled: true,
+        onClick: () => {},
+        note: `${ship.name} waits ${ashore.days} more ${ashore.days === 1 ? "day" : "days"} for her shore party.`,
+      };
+    }
     const shipPortIsle =
       ship && ship.location !== "sea" && ship.location !== "europe"
         ? islands.find((i) => i.id === ship.location) ?? null
@@ -227,7 +243,7 @@ export function WorldMap() {
         disabled: needsHomeDock,
         onClick: () => {
           const msg = sailEurope();
-          if (msg) notifyWarn(msg);
+          tellWhy(msg);
         },
         note: needsHomeDock
           ? `Build a dock on ${shipPortName} to sail to Europe.`
@@ -260,7 +276,7 @@ export function WorldMap() {
         disabled: !canSend,
         onClick: () => {
           const msg = explore(isle.id);
-          if (msg) notifyWarn(msg);
+          tellWhy(msg);
         },
         note,
       };
@@ -276,7 +292,7 @@ export function WorldMap() {
           disabled: !canRaid,
           onClick: () => {
             const msg = useGame.getState().raidRival();
-            if (msg) notifyWarn(msg);
+            tellWhy(msg);
           },
           note: militia < 1 ? "Train militia in a barracks before raiding." : `${rival.name} holds this cape.`,
         };
@@ -286,7 +302,7 @@ export function WorldMap() {
         disabled: shipAtSea,
         onClick: () => {
           const msg = transferTo(isle.id);
-          if (msg) notifyWarn(msg);
+          tellWhy(msg);
         },
         note: shipAtSea
           ? `${ship?.name ?? "Ship"} is at sea (${ship?.eta ?? 0}d).`
@@ -324,7 +340,7 @@ export function WorldMap() {
                 return sailHome();
               })()
             : transferTo(isle.id);
-          if (msg) notifyWarn(msg);
+          tellWhy(msg);
         },
         note,
       };
@@ -348,7 +364,7 @@ export function WorldMap() {
 
   return (
     <div
-      className="absolute inset-0 flex flex-col overflow-hidden bg-bg"
+      className="absolute inset-0 flex flex-col overflow-hidden bg-bg side-panel:flex-row"
       style={{ paddingTop: hudHeight }}
     >
       <div
@@ -357,12 +373,35 @@ export function WorldMap() {
         data-chart-h={h}
         className="relative min-h-0 flex-1 overflow-hidden"
       >
+        {/* The table the chart lies on, then the chart itself, fitted so every port is in view. */}
+        <div
+          className="pointer-events-none absolute inset-0 scale-110 bg-cover bg-center opacity-60 blur-xl"
+          style={{ backgroundImage: `url(${asset("/game/scenes/chart.jpg")})` }}
+        />
         <img
           src={asset("/game/scenes/chart.jpg")}
           alt="Nautical chart of the archipelago"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-90"
+          className="pointer-events-none absolute max-w-none origin-top-left shadow-[0_10px_40px_#000a]"
+          style={{
+            left: frame.left + (frame.turned ? frame.height : 0),
+            top: frame.top,
+            width: frame.width,
+            height: frame.height,
+            transform: frame.turned ? "rotate(90deg)" : undefined,
+          }}
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/25 via-transparent to-bg/65" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/25 via-transparent to-bg/45" />
+
+        {ISLES.filter((id) => !islands.find((i) => i.id === id)!.discovered).map((id) => {
+          const p = spot(id);
+          return (
+            <div
+              key={`mist-${id}`}
+              className="chart-mist pointer-events-none absolute"
+              style={{ left: p.x - p.rx * 1.5, top: p.y - p.ry * 1.5, width: p.rx * 3, height: p.ry * 3 }}
+            />
+          );
+        })}
 
         <svg
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -370,170 +409,108 @@ export function WorldMap() {
           aria-hidden="true"
         >
           {lanes.map((lane) => {
-            const a = toPx(spotCoords(lane.from), w, h);
-            const b = toPx(spotCoords(lane.to), w, h);
+            const a = spot(lane.from);
+            const b = spot(lane.to);
             const c = laneControl(a, b);
-            const d = `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
-            const mid = quadPoint(a, c, b, 0.52);
-            const midDeg = quadTangentDeg(a, c, b, 0.52);
+            const mid = quadPoint(a, c, b, 0.55);
             return (
-              <g key={`${lane.from}-${lane.to}`}>
+              <g key={lane.to}>
                 <path
-                  d={d}
+                  d={`M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${c.x.toFixed(1)} ${c.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`}
                   fill="none"
-                  stroke={lane.active ? "#c4a56a" : "rgba(236, 230, 216, 0.34)"}
+                  stroke={lane.active ? "#7a2f22" : "rgba(58, 42, 24, 0.42)"}
                   strokeWidth={lane.active ? 2.5 : 1.5}
-                  strokeDasharray={lane.active ? "7 5" : "5 6"}
+                  strokeDasharray={lane.active ? "8 5" : "3 7"}
                   strokeLinecap="round"
                 />
                 {lane.active ? (
                   <path
-                    d="M -5 -4 L 4 0 L -5 4"
+                    d="M -5 -5 L 5 0 L -5 5"
                     fill="none"
-                    stroke="#ece6d8"
-                    strokeWidth={2}
+                    stroke="#7a2f22"
+                    strokeWidth={2.5}
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    transform={`translate(${mid.x.toFixed(1)}, ${mid.y.toFixed(1)}) rotate(${midDeg.toFixed(1)})`}
+                    transform={`translate(${mid.x.toFixed(1)}, ${mid.y.toFixed(1)}) rotate(${quadTangentDeg(a, c, b, 0.55).toFixed(1)})`}
                   />
                 ) : null}
               </g>
             );
           })}
-
-          {ships
-            .filter((s) => s.location === "sea" && s.dest)
-            .map((s) => {
-              const info = shipCurvePosition(s, w, h);
-              if (!("origin" in info) || !info.origin || !info.ctrl || !info.dest) return null;
-              const steps = [0.04, 0.08, 0.12];
-              return (
-                <g key={`wake-${s.id}`}>
-                  {steps.map((offset, idx) => {
-                    const wt = Math.max(0.01, info.t - offset);
-                    const wp = quadPoint(info.origin!, info.ctrl!, info.dest!, wt);
-                    const wdeg = quadTangentDeg(info.origin!, info.ctrl!, info.dest!, wt);
-                    const opacity = 0.65 - idx * 0.18;
-                    return (
-                      <path
-                        key={offset}
-                        d="M -4 -5 Q 2 0 -4 5"
-                        fill="none"
-                        stroke={`rgba(236, 230, 216, ${opacity})`}
-                        strokeWidth={1.6}
-                        strokeLinecap="round"
-                        transform={`translate(${wp.x.toFixed(1)}, ${wp.y.toFixed(1)}) rotate(${wdeg.toFixed(1)})`}
-                      />
-                    );
-                  })}
-                </g>
-              );
-            })}
+          {[
+            ...ships.map((s) => ({ key: s.id, passage: shipPassage(s), color: "#f7edd6" })),
+            { key: "packet", passage: packetPassage, color: "#f2c66d" },
+            { key: "rival", passage: rivalPassage, color: "#d0604d" },
+          ].map(({ key, passage, color }) =>
+            passage ? (
+              <g key={key} fill="none" strokeLinecap="round">
+                <path d={onPassage(frame, passage).wake} stroke="#2a2016" strokeWidth={6} opacity={0.55} />
+                <path d={onPassage(frame, passage).wake} stroke={color} strokeWidth={3} />
+              </g>
+            ) : null,
+          )}
         </svg>
 
-        {seaNotes.length ? (
-          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">
-            <p className="max-w-md truncate rounded-full border border-border/75 bg-bg/88 px-3 py-1 text-center text-xs text-fg shadow-xs backdrop-blur-sm">
-              {seaNotes.join(" · ")}
-            </p>
-          </div>
-        ) : null}
-
-        {SPOTS.map((spot) => {
-          const isle = islands.find((i) => i.id === spot.id)!;
-          const known = isle.discovered;
-          const taken = Boolean(rival?.claimed && rival.islandId === isle.id);
-          const isDest = destId === isle.id;
-          const isCur = selectedIslandId === isle.id;
-          const ringClass = isDest || isCur
-            ? "border-primary ring-2 ring-primary/45"
-            : taken
-              ? "border-bad"
-              : !known
-                ? "border-dashed border-muted/80"
-                : isle.owned
-                  ? "border-border-strong"
-                  : "border-warn/85";
+        {PORTS.map((id) => {
+          const isle = islands.find((i) => i.id === id) ?? null;
+          const p = spot(id);
+          const on = destId === id;
+          const known = !isle || isle.discovered;
+          const name = isle ? isle.name : "Europe";
+          const status = isle ? isleStatus(state, isle) : null;
+          const rx = Math.max(30, p.rx);
+          const ry = Math.max(30, p.ry);
           return (
             <button
-              key={isle.id}
+              key={id}
               type="button"
-              style={{ top: `${spot.top}%`, left: `${spot.left}%` }}
-              onClick={() => pickDestination(isle.id)}
-              aria-label={known ? isle.name : `Uncharted ${isle.name}`}
-              className="absolute -translate-x-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] text-center"
+              onClick={() => pickDestination(id)}
+              aria-label={known ? name : `Uncharted ${name}`}
+              aria-pressed={on}
+              className="group absolute flex flex-col items-center"
+              style={{ left: p.x - rx, top: p.y - ry, width: rx * 2 }}
             >
               <span
-                className={`relative mx-auto block size-14 sm:size-16 overflow-hidden rounded-full border-2 shadow-[var(--shadow-panel)] ${ringClass}`}
+                className={`flex w-full items-center justify-center rounded-[50%] border-2 ${
+                  on
+                    ? "border-[#7a2f22] bg-[#7a2f22]/10"
+                    : "border-transparent group-hover:border-[#7a2f22]/50 group-focus-visible:border-[#7a2f22]"
+                }`}
+                style={{ height: ry * 2 }}
               >
-                <img
-                  src={ISLAND_ART[isle.id]}
-                  alt=""
-                  draggable={false}
-                  className={`h-full w-full object-cover ${known ? "" : "scale-110 blur-[1px] grayscale opacity-75"}`}
-                />
-                {!known ? (
-                  <span className="absolute inset-0 flex items-center justify-center bg-bg/55 text-fg/85">
-                    <Lock className="size-4" />
-                  </span>
-                ) : null}
-                {taken ? (
-                  <span
-                    className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-bad text-fg shadow-xs"
-                    aria-hidden="true"
-                  >
-                    <Flag className="size-3" />
-                  </span>
-                ) : known && isle.owned ? (
-                  <span
-                    className="absolute right-1 top-1 size-3 rounded-full border border-bg bg-primary shadow-xs"
-                    aria-hidden="true"
-                  />
-                ) : known && isle.native ? (
-                  <span
-                    className="absolute right-1 top-1 size-3 rounded-full border border-bg bg-warn shadow-xs"
-                    aria-hidden="true"
-                  />
+                {!isle ? (
+                  <img src={ART.dock} alt="" draggable={false} className="size-14 object-contain drop-shadow-md" />
+                ) : !known ? (
+                  <span className="font-display text-3xl text-[#5a4630]">?</span>
                 ) : null}
               </span>
-              <span className="mt-1 inline-block max-w-[8.5rem] truncate rounded bg-bg/85 px-1.5 py-0.5 font-display text-xs text-fg shadow-xs">
-                {known ? isle.name : "Uncharted"}
-                {taken ? ` · ${rival!.name}` : ""}
+              <span className="-mt-3 flex flex-col items-center rounded-[var(--radius-xs)] border border-border bg-bg/90 px-2 py-1 leading-tight whitespace-nowrap shadow-xs">
+                <span className="font-display text-sm text-fg short-landscape:text-[11px]">{known ? name : "Uncharted"}</span>
+                {status ? <span className={`text-[11px] tabular short-landscape:hidden ${status.tone}`}>{status.text}</span> : null}
+                {status?.fill != null ? (
+                  <span className="mt-1 h-1 w-full overflow-hidden rounded-full bg-surface-2 short-landscape:hidden">
+                    <span
+                      className={`block h-full ${status.fill >= 0.95 ? "bg-bad" : "bg-warn"}`}
+                      style={{ width: `${Math.min(100, status.fill * 100)}%` }}
+                    />
+                  </span>
+                ) : null}
               </span>
             </button>
           );
         })}
 
-        <button
-          type="button"
-          onClick={() => pickDestination("europe")}
-          className="absolute -translate-x-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] text-center"
-          style={{ top: `${EUROPE.top}%`, left: `${EUROPE.left}%` }}
-          aria-label="Europe"
-        >
-          <span
-            className={`relative mx-auto block size-12 overflow-hidden rounded-full border-2 shadow-[var(--shadow-panel)] ${
-              destId === "europe" ? "border-primary ring-2 ring-primary/45" : "border-accent"
-            }`}
-          >
-            <img src={ART.dock} alt="" draggable={false} className="h-full w-full object-cover" />
-          </span>
-          <span className="mt-1 inline-block rounded bg-bg/85 px-1.5 py-0.5 font-display text-xs text-fg">
-            Europe
-          </span>
-        </button>
-
         {[...harborGroups.entries()].map(([loc, group]) => {
-          const base = spotCoords(loc);
-          const top = Math.max(8, base.top - 7);
-          const left = Math.min(92, base.left + 9);
+          const p = spot(loc);
+          const left = Math.min(w - 24, p.x + Math.max(38, p.rx * 0.8));
+          const top = Math.max(24, p.y - Math.max(30, p.ry * 0.6));
           const activeHere = group.some((s) => s.id === ship?.id);
           return (
             <button
               key={`harbor-${loc}`}
               type="button"
               onClick={() => selectHarborFleet(group)}
-              style={{ top: `${top}%`, left: `${left}%` }}
+              style={{ top, left }}
               className={`absolute z-10 flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-bg/85 shadow-[var(--shadow-panel)] ${
                 activeHere ? "border-primary" : "border-border-strong"
               }`}
@@ -549,37 +526,56 @@ export function WorldMap() {
           );
         })}
 
-        {ships
-          .filter((s) => s.location === "sea")
-          .map((s) => {
-            const pos = shipCurvePosition(s, w, h);
-            const active = s.id === ship?.id;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => selectShip(s.id)}
-                style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-                className={`absolute z-10 flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-bg/80 shadow-md ${
-                  active ? "border-primary" : "border-border"
-                }`}
-                aria-label={`${s.name} at sea`}
-              >
-                <img
-                  src={ART.sloop}
-                  alt=""
-                  draggable={false}
-                  className="sloop-bob size-8 object-contain"
-                />
-              </button>
-            );
-          })}
+        {ships.map((s) => {
+          const passage = shipPassage(s);
+          if (!passage) return null;
+          const { at, east } = onPassage(frame, passage);
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => selectShip(s.id)}
+              style={{ left: at.x, top: at.y }}
+              className="absolute z-10 flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+              aria-label={`${s.name} at sea, ${s.eta} days out`}
+            >
+              <Vessel art={ART.sloop} east={east} />
+              <DayTag days={s.eta} label={s.name} active={s.id === ship?.id} />
+            </button>
+          );
+        })}
+        {[
+          { key: "packet", passage: packetPassage, art: ART.ship, days: supply.days, label: "Supply ship" },
+          { key: "rival", passage: rivalPassage, art: ART.ship, days: rival?.shipEta ?? 0, label: rival?.shipName ?? "" },
+        ].map(({ key, passage, art, days, label }) => {
+          if (!passage) return null;
+          const { at, east } = onPassage(frame, passage);
+          return (
+            <span
+              key={key}
+              className="pointer-events-none absolute z-10 flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+              style={{ left: at.x, top: at.y }}
+            >
+              <Vessel art={art} east={east} />
+              <DayTag days={days} label={label} foe={key === "rival"} />
+            </span>
+          );
+        })}
+        {supply.phase === "docked" ? (
+          <img
+            src={ART.ship}
+            alt="Supply ship in port"
+            draggable={false}
+            className="sloop-bob pointer-events-none absolute z-10 size-12 object-contain drop-shadow-md"
+            style={{ left: spot(portId).x - Math.max(38, spot(portId).rx * 0.8) - 24, top: spot(portId).y - 44 }}
+          />
+        ) : null}
       </div>
 
       <section
-        className={`relative z-20 shrink-0 border-t border-border bg-surface/95 backdrop-blur-sm ${
+        className={`relative z-20 shrink-0 border-t border-border bg-surface/95 backdrop-blur-sm side-panel:flex side-panel:max-h-none side-panel:min-h-0 side-panel:w-[var(--side-panel-w)] side-panel:flex-col side-panel:border-t-0 side-panel:border-l ${
           sheetOpen
-            ? "flex max-h-[min(44dvh,calc(100%-5rem))] min-h-0 flex-col short-landscape:fixed short-landscape:inset-x-0 short-landscape:top-[calc(var(--hud-bar-h,104px)+0.5rem)] short-landscape:bottom-[var(--nav-h,64px)] short-landscape:z-40 short-landscape:max-h-none"
+            ? "flex max-h-[min(44dvh,calc(100%-5rem))] min-h-0 flex-col"
             : ""
         }`}
       >
@@ -587,7 +583,7 @@ export function WorldMap() {
           <button
             type="button"
             onClick={() => setSheetOpen((v) => !v)}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-sm)] px-1 text-left"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-sm)] px-1 text-left side-panel:pointer-events-none"
             aria-expanded={sheetOpen}
           >
             <Compass className="size-4 shrink-0 text-accent" />
@@ -600,17 +596,18 @@ export function WorldMap() {
               </span>
             </span>
             {sheetOpen ? (
-              <ChevronDown className="size-4 shrink-0 text-muted" />
+              <ChevronDown className="size-4 shrink-0 text-muted side-panel:hidden" />
             ) : (
-              <ChevronUp className="size-4 shrink-0 text-muted" />
+              <ChevronUp className="size-4 shrink-0 text-muted side-panel:hidden" />
             )}
           </button>
-          <Button size="sm" disabled={primary.disabled} onClick={primary.onClick}>
+          <Button size="sm" className="side-panel:hidden" disabled={primary.disabled} onClick={primary.onClick}>
             {primary.label}
           </Button>
         </div>
 
-        {sheetOpen ? (
+        {/* A wide screen, or a sideways phone, keeps this open as a rail beside the chart. */}
+        <div className={sheetOpen ? "contents" : "hidden side-panel:contents"}>
           <div className="mx-auto min-h-0 w-full max-w-lg flex-1 overflow-y-auto overscroll-contain border-t border-border/70 px-3 pb-3 pt-2.5">
             {ships.length > 0 ? (
               <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
@@ -643,35 +640,20 @@ export function WorldMap() {
             ) : null}
 
             <div className="mb-2.5 flex flex-wrap gap-1.5">
-              {SPOTS.map((spot) => {
-                const isle = islands.find((i) => i.id === spot.id)!;
-                const on = destId === isle.id;
+              {PORTS.map((id) => {
+                const isle = islands.find((i) => i.id === id);
                 return (
                   <button
-                    key={isle.id}
+                    key={id}
                     type="button"
-                    onClick={() => setDestId(isle.id)}
-                    className={`min-h-[44px] rounded-[var(--radius-sm)] border px-3 text-xs font-medium ${
-                      on
-                        ? "border-primary bg-primary/15 text-fg"
-                        : "border-border bg-bg-elevated text-muted"
-                    }`}
+                    aria-pressed={destId === id}
+                    onClick={() => setDestId(id)}
+                    className="min-h-[44px] rounded-[var(--radius-sm)] border border-border bg-bg-elevated px-3 text-xs font-medium text-muted aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-fg"
                   >
-                    {isle.discovered ? isle.name : `Uncharted (${isle.name})`}
+                    {!isle ? "Europe" : isle.discovered ? isle.name : `Uncharted (${isle.name})`}
                   </button>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => setDestId("europe")}
-                className={`min-h-[44px] rounded-[var(--radius-sm)] border px-3 text-xs font-medium ${
-                  destId === "europe"
-                    ? "border-primary bg-primary/15 text-fg"
-                    : "border-border bg-bg-elevated text-muted"
-                }`}
-              >
-                Europe
-              </button>
             </div>
 
             <div className="rounded-[var(--radius-md)] border border-border bg-bg-elevated p-3">
@@ -695,6 +677,18 @@ export function WorldMap() {
                     Open shore
                   </Button>
                 ) : null}
+                {activeDestIsle?.discovered && ISLE_KINDS.some((k) => unwalked(activeDestIsle, k)) ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      selectIsland(activeDestIsle.id);
+                      useGame.setState({ sheet: "expedition" });
+                    }}
+                  >
+                    Plan an expedition
+                  </Button>
+                ) : null}
               </div>
             </div>
             <details className="mt-2 rounded-[var(--radius-md)] border border-border px-3">
@@ -711,17 +705,59 @@ export function WorldMap() {
               ))}
             </details>
           </div>
-        ) : null}
+        </div>
       </section>
     </div>
   );
 }
 
-function notifyWarn(msg: string) {
-  useGame.setState((s) => ({
-    log: [{ id: uid("ev"), day: s.day, text: msg, tone: "warn" as const }, ...s.log].slice(
-      0,
-      40,
-    ),
-  }));
+/** One line under an island's name: what a captain would ask about it first. */
+function isleStatus(state: GameState, isle: Island): { text: string; tone: string; fill?: number } | null {
+  if (!isle.discovered) return null;
+  if (isle.sites.some((s) => s.found && !s.fate)) return { text: "Hearth found", tone: "text-warn" };
+  const party = partyOn(state, isle.id);
+  if (party) return { text: `Party back in ${party.days}d`, tone: "text-fg" };
+  if (isle.owned) {
+    const blocker = islandBlocker(state, isle);
+    const trouble =
+      blocker?.kind === "missing-input" ? "Work stalled"
+      : blocker?.kind === "storage-full" ? "Stores full"
+      : blocker?.kind === "unstaffed" ? "Needs hands"
+      : null;
+    return {
+      text: trouble ?? `${islandPop(isle)} pop`,
+      tone: trouble ? "text-warn" : "text-muted",
+      fill: totalStock(isle.storage) / isle.storageCap,
+    };
+  }
+  if (state.rival?.claimed && state.rival.islandId === isle.id) {
+    return { text: state.rival.name, tone: "text-bad" };
+  }
+  if (isle.native) {
+    const trust = Math.round(isle.native.relation);
+    return { text: `Trust ${trust}`, tone: trust < 25 ? "text-bad" : trust >= 55 ? "text-good" : "text-muted" };
+  }
+  return { text: "Unclaimed", tone: "text-muted" };
+}
+
+/** The art sails left, so an eastbound vessel is mirrored. */
+function Vessel({ art, east }: { art: string; east: boolean }) {
+  return (
+    <span className={`block size-12 ${east ? "-scale-x-100" : ""}`}>
+      <img src={art} alt="" draggable={false} className="sloop-bob size-full object-contain drop-shadow-md" />
+    </span>
+  );
+}
+
+function DayTag({ days, label, active, foe }: { days: number; label: string; active?: boolean; foe?: boolean }) {
+  return (
+    <span
+      className={`absolute top-full -mt-1.5 rounded-full border bg-bg/90 px-2 py-0.5 text-[11px] whitespace-nowrap tabular ${
+        active ? "border-warn text-fg" : foe ? "border-bad text-fg" : "border-border text-fg/85"
+      }`}
+    >
+      <span className="short-landscape:hidden">{label} · </span>
+      {days}d
+    </span>
+  );
 }

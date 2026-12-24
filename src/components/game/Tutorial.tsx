@@ -21,7 +21,7 @@ export function Tutorial() {
     // On a sideways phone the Build panel takes the right side (Inspector), so the
     // tutorial card keeps to the space left of it rather than running underneath.
     <div
-      className="pointer-events-none absolute inset-x-0 z-20 px-3 short-landscape:pr-[calc(var(--side-panel-w)+var(--side-panel-right)+0.5rem)] short-landscape:pl-[max(0.75rem,env(safe-area-inset-left))]"
+      className="pointer-events-none absolute inset-x-0 z-20 px-3 side-panel:pr-[calc(var(--side-panel-w)+var(--side-panel-right)+0.5rem)] side-panel:pl-[max(0.75rem,env(safe-area-inset-left))]"
       style={{ top: hudHeight + 6 }}
     >
       <div className="pointer-events-auto mx-auto flex max-w-lg items-start gap-3 rounded-[var(--radius-md)] border border-border bg-bg/90 p-3 backdrop-blur-sm">

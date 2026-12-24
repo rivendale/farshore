@@ -1,5 +1,6 @@
 import { BASE_STORAGE_CAP, ISLAND_META, MAP_SIZE, TRIBES } from "@/game/data/catalog";
 import type { Island, IslandId, NativeState, Terrain, Tile } from "@/game/types";
+import { layFog, layHearths } from "@/game/sim/hearths";
 import { mulberry32 } from "@/game/sim/rng";
 
 type Profile = {
@@ -23,6 +24,9 @@ function noise2(rng: () => number, size: number) {
   }
   return (x: number, y: number) => grid[y]?.[x] ?? 0;
 }
+
+/** Trust a tribe opens with, before what your nation adds or costs. */
+export const OPENING_TRUST = 48;
 
 export function generateIsland(id: IslandId, seed: number, nativeRel: number): Island {
   const size = MAP_SIZE;
@@ -77,7 +81,7 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
     native = {
       tribeId,
       name: TRIBES[tribeId].name,
-      relation: Math.max(0, Math.min(100, 48 + nativeRel)),
+      relation: Math.max(0, Math.min(100, OPENING_TRUST + nativeRel)),
       x: pick.x,
       y: pick.y,
       lastGiftDay: -20,
@@ -85,6 +89,8 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
       mapGiven: false,
       lastRaidDay: -40,
       vein: null,
+      accords: [],
+      lastBarterDay: 0,
     };
     const nt = tiles.find((t) => t.x === pick.x && t.y === pick.y);
     if (nt) nt.terrain = "grass";
@@ -97,7 +103,7 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
   }
 
   const meta = ISLAND_META[id];
-  return {
+  const island: Island = {
     id,
     name: meta.name,
     blurb: meta.blurb,
@@ -111,8 +117,12 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
     storage: id === "haven" ? { food: 60, lumber: 28, planks: 6 } : {},
     storageCap: BASE_STORAGE_CAP,
     native,
+    sites: [],
     orders: [],
   };
+  if (id !== "haven") layFog(island);
+  layHearths(island, seed);
+  return island;
 }
 
 export function generateArchipelago(seed: number, nativeRel: number): Island[] {
