@@ -117,6 +117,47 @@ describe("Malformed version 7 saves", () => {
     }
   });
 
+  it("gives the supply ship a wait it can finish when the saved one is unusable", () => {
+    for (const days of [1e20, 29, 1.5, 0, -3, "6", null, { toString: null }]) {
+      const next = migrate(saved(createGame("england", 9), (raw) => (raw.supply.days = days)));
+      assert.equal(next.supply.days, 14, `days ${JSON.stringify(days)}`);
+      assert.equal(run(next, 14).supply.phase, "inbound");
+    }
+  });
+
+  it("keeps every wait a real supply ship can have", () => {
+    for (const days of [1, 6, 14, 28]) {
+      const next = migrate(saved(createGame("england", 9), (raw) => (raw.supply.days = days)));
+      assert.equal(next.supply.days, days);
+    }
+  });
+
+  it("restores opening trust when the saved trust is not a number", () => {
+    for (const relation of [{ toString: null }, "60", [60], null]) {
+      const state = createGame("england", 9);
+      isle(state, "kaneska").native!.accords = ["passage"];
+      const next = migrate(saved(state, (raw) => (raw.islands[1].native.relation = relation)));
+      assert.equal(isle(next, "kaneska").native!.relation, 48);
+      assert.deepEqual(isle(next, "kaneska").native!.accords, ["passage"]);
+      assert.doesNotThrow(() => run(next, 20));
+    }
+  });
+
+  it("keeps saved trust, held between 0 and 100", () => {
+    for (const [relation, kept] of [
+      [0, 0],
+      [37.6, 37.6],
+      [100, 100],
+      [-5, 0],
+      [1e20, 100],
+    ]) {
+      const next = migrate(
+        saved(createGame("england", 9), (raw) => (raw.islands[1].native.relation = relation)),
+      );
+      assert.equal(isle(next, "kaneska").native!.relation, kept);
+    }
+  });
+
   it("drops accords and hearths whose ids are not names", () => {
     const state = createGame("england", 9);
     Object.assign(isle(state, "kaneska").native!, { accords: ["passage"], relation: 60 });

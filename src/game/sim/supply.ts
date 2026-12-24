@@ -16,6 +16,8 @@ export const REQUISITIONS: Record<RequisitionId, { name: string; goods: Stock; h
 export const REQUISITION_IDS = Object.keys(REQUISITIONS) as RequisitionId[];
 
 const FIRST_WAIT = 14;
+/** The longest wait between visits. Rank shortens it. */
+const AWAY_DAYS = 28;
 export const INBOUND_DAYS = 6;
 export const DOCKED_DAYS = 6;
 
@@ -50,7 +52,10 @@ export function fillSupply(raw: SupplyState | undefined): SupplyState {
   if (typeof next.requisition !== "string" || !Object.hasOwn(REQUISITIONS, next.requisition)) {
     next.requisition = base.requisition;
   }
-  if (!Number.isFinite(next.days)) next.days = base.days;
+  // Past 2^53 a countdown never moves, and the ship would never come.
+  if (!Number.isInteger(next.days) || next.days < 1 || next.days > AWAY_DAYS) {
+    next.days = base.days;
+  }
   return next;
 }
 
@@ -137,7 +142,7 @@ function landPacket(state: GameState) {
 
 function sendPacketAway(state: GameState) {
   state.supply.phase = "away";
-  state.supply.days = 28 - 3 * charterRank(state);
+  state.supply.days = AWAY_DAYS - 3 * charterRank(state);
   state.supply.request = null;
 }
 

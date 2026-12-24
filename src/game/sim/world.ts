@@ -2,6 +2,7 @@ import { BASE_PRICES, NATIONS, addStock, payStock } from "@/game/data/catalog";
 import { makeColonist, refreshPeople } from "@/game/data/people";
 import { uid } from "@/game/sim/rng";
 import { fillHearths, layFog } from "@/game/sim/hearths";
+import { OPENING_TRUST } from "@/game/sim/mapgen";
 import { fillAccords, tickAccords } from "@/game/sim/accords";
 import { fillWar, landHost, makeWar } from "@/game/sim/war";
 import { rivalHost } from "@/game/sim/combat";
@@ -79,6 +80,10 @@ function fillNative(n: NativeState, island: Island): NativeState {
   if (next.taught == null) next.taught = false;
   if (next.mapGiven == null) next.mapGiven = false;
   if (next.lastRaidDay == null) next.lastRaidDay = -40;
+  // Checked before the accords, which compare it: an object there can throw.
+  next.relation = Number.isFinite(next.relation)
+    ? Math.max(0, Math.min(100, next.relation))
+    : OPENING_TRUST;
   next.accords = fillAccords(next.accords, next.relation);
   if (next.lastBarterDay == null) next.lastBarterDay = 0;
   if (next.vein === undefined) {

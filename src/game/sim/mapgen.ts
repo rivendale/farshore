@@ -25,6 +25,9 @@ function noise2(rng: () => number, size: number) {
   return (x: number, y: number) => grid[y]?.[x] ?? 0;
 }
 
+/** Trust a tribe opens with, before what your nation adds or costs. */
+export const OPENING_TRUST = 48;
+
 export function generateIsland(id: IslandId, seed: number, nativeRel: number): Island {
   const size = MAP_SIZE;
   const rng = mulberry32(seed + id.length * 97);
@@ -78,7 +81,7 @@ export function generateIsland(id: IslandId, seed: number, nativeRel: number): I
     native = {
       tribeId,
       name: TRIBES[tribeId].name,
-      relation: Math.max(0, Math.min(100, 48 + nativeRel)),
+      relation: Math.max(0, Math.min(100, OPENING_TRUST + nativeRel)),
       x: pick.x,
       y: pick.y,
       lastGiftDay: -20,
