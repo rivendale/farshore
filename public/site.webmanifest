@@ -1,0 +1,19 @@
+{
+  "name": "Farshore",
+  "short_name": "Farshore",
+  "description": "You found the colony. You build the chains. You win your independence.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0c1210",
+  "theme_color": "#0c1210",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
