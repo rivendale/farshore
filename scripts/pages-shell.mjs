@@ -51,6 +51,7 @@ function shell({ js, css }) {
   <meta name="twitter:description" content="You found the colony. You build the chains. You win your independence.">
   <meta name="twitter:image" content="https://farshore.icf.games/og-card.jpg">
   <link rel="icon" type="image/svg+xml" href="${BASE}favicon.svg">
+  <link rel="manifest" href="${BASE}site.webmanifest">
 ${cssLink}  <link rel="stylesheet" href="${BASE}fonts/fonts.css">
 </head>
 <body>
