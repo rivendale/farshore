@@ -1,9 +1,27 @@
-export { P2PRoom, defaultIceServers } from "./p2p";
+export {
+  DEFAULT_WORLD_RELAY_URL,
+  MAX_HUMANS_PER_ROOM,
+  PROTO_VERSION,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_RE,
+  WORLD_SNAPSHOT_HEADER_BYTES,
+  WORLD_SNAPSHOT_MAX_BYTES,
+  WORLD_SNAPSHOT_PLAYER_BYTES,
+  WorldMpClient,
+  WorldSnapshotInterpolator,
+  decodeWorldSnapshot,
+  encodeWorldSnapshot,
+  generateRoomCode,
+  isValidRoomCode,
+  lerpAngle,
+  parseJoinRoomParam,
+} from "./worldMp";
 export type {
-  PeerInfo,
-  P2PRoomOptions,
-  SignalKind,
-  PeerRow,
-  SignalRow,
-  RtcPollResponse,
-} from "./p2p";
+  InterpolatedRemotePlayer,
+  WorldBinarySnapshot,
+  WorldEmoteKind,
+  WorldGameId,
+  WorldMpStatus,
+  WorldPlayerSnapshot,
+  WorldRosterEntry,
+} from "./worldMp";
